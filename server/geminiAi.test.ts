@@ -100,6 +100,26 @@ describe("doclingChaptersFromOcrPages", () => {
     assert.deepEqual(chapters[1].paragraphs, ["అభ్యాసాలు"]);
   });
 
+  test("speech bubbles and labels in a picture never become lesson text or captions", () => {
+    const image = { base64: "x", mimeType: "image/jpeg", pageNumber: 1, caption: "" };
+    const chapters = doclingChaptersFromOcrPages(
+      [
+        { pageNumber: 1, blocks: [
+          { kind: "chapter_heading", text: "Unit 1: Ammu and her family" },
+          { kind: "picture_text", text: "Hello! I am Ammu.", box: [100, 100, 200, 300] },
+          { kind: "figure", text: "Ammu waves to her mother", box: [80, 80, 600, 900] },
+          { kind: "picture_text", text: "SCHOOL" },
+          { kind: "paragraph", text: "Ammu lives in a village." },
+        ] },
+      ],
+      new Map([[1, [image]]])
+    );
+    assert.equal(chapters.length, 1);
+    assert.deepEqual(chapters[0].paragraphs, ["Ammu lives in a village."]);
+    assert.equal(chapters[0].images.length, 1);
+    assert.equal(chapters[0].images[0].caption, "");
+  });
+
   test("keeps text before the first heading in its own untitled section", () => {
     const chapters = doclingChaptersFromOcrPages([
       { pageNumber: 1, blocks: [{ kind: "paragraph", text: "preface" }] },
@@ -198,6 +218,19 @@ describe("extractPdfImages", () => {
     const [image] = images.get(2)!;
     assert.equal(image.mimeType, "image/jpeg");
     assert.ok(Buffer.from(image.base64, "base64").subarray(0, 2).equals(Buffer.from([0xff, 0xd8])));
+  });
+
+  test("a book piece keeps a repeated picture on every page it is on, for the browser to judge", async () => {
+    const pdf = await PDFDocument.create();
+    const logo = await pdf.embedJpg(fakeJpeg(200, 200));
+    for (let i = 0; i < 3; i++) {
+      pdf.addPage([595, 842]).drawImage(logo, { x: 500, y: 780, width: 40, height: 40 });
+    }
+    const loaded = await PDFDocument.load(await pdf.save());
+    assert.equal(extractPdfImages(loaded).size, 0);
+    const kept = extractPdfImages(loaded, true);
+    assert.deepEqual([...kept.keys()], [1, 2, 3]);
+    assert.ok([...kept.values()].every((list) => list.length === 1));
   });
 
   test("skips everything for a scanned book (one full-page image per page)", async () => {

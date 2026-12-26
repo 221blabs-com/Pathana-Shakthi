@@ -8,7 +8,7 @@
 // Every process.env read is lazy: server.ts calls dotenv.config() after its
 // imports are evaluated, so module-level reads would miss a local .env.
 
-import { cropPdfFigures, openPdfPageRenderer, type FigureBox, type PdfPageRenderer } from "./pdfFigures";
+import { cropPdfFigures, isPictureTextOnly, openPdfPageRenderer, type FigureBox, type PdfPageRenderer } from "./pdfFigures";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import {
   PDFArray,
@@ -23,6 +23,7 @@ import {
   DetectedChapterImage,
   OcrPage,
   doclingChaptersFromOcrPages,
+  isLessonText,
 } from "./textbookOcr";
 
 // Each model has its own free-tier quota and its own "high demand" spells,
@@ -379,6 +380,7 @@ const OCR_RESPONSE_SCHEMA = {
                     "table",
                     "caption",
                     "figure",
+                    "picture_text",
                   ],
                 },
                 text: { type: Type.STRING },
@@ -420,7 +422,7 @@ Transcribe ALL readable printed text exactly as printed, in its original script.
 ${SCRIPT_RULES[language] || ""}
 - Read the text visually from the rendered page. Some Indian-language PDFs use legacy fonts whose embedded text layer is garbage; if an embedded text layer disagrees with what is visibly printed, trust what is visible.
 - Skip running headers/footers, page numbers, watermarks, and purely decorative text.
-- Text that is part of a picture is NOT lesson text: words inside speech or thought bubbles, labels and arrows drawn on an illustration or diagram, signboards, shop names, and anything written on objects inside a drawing or photo. Never put it in "paragraph", "subheading" or "caption" blocks; mention it, if useful, only inside that picture's "figure" description. A caption is only the line printed beside or under a picture to explain it.
+- Text that is part of a picture is NOT lesson text: words inside speech or thought bubbles (even when they are a whole conversation), labels and arrows drawn on an illustration or diagram, signboards, shop names, and anything written on objects inside a drawing or photo. Put each such piece in a "picture_text" block, never in "paragraph", "subheading" or "caption". A caption is only the line printed beside or under a picture to explain it.
 
 Return one entry per page with "pageIndex" (1 = first page of this attachment) and its "blocks" in reading order:
 - "chapter_heading": a title that starts a new lesson, chapter, unit, poem, or story (include its number, e.g. "పాఠం 3: ...").
@@ -428,7 +430,8 @@ Return one entry per page with "pageIndex" (1 = first page of this attachment) a
 - "paragraph": body text, one block per paragraph; for poems, one block per stanza with "\\n" between lines.
 - "table": a table as a GitHub-flavored markdown pipe table with a header row and a |---| separator row.
 - "caption": the caption printed with a picture.
-- "figure": each picture, photo, illustration or diagram on the page (not decorative borders or icons): "text" = a short plain description of what it shows in the book's language, "box" = its position as [ymin, xmin, ymax, xmax] on a 0-1000 scale of the page.
+- "picture_text": words that belong to a picture (speech/thought bubbles, labels, signboards, words on objects), as described above; "box" = where those words (the bubble or label) are, as [ymin, xmin, ymax, xmax] on a 0-1000 scale.
+- "figure": each real picture on the page: a drawing, photo, illustration or diagram. A speech or thought bubble, a text box, a label, a banner, a decorative border or an icon is NOT a figure, and a bubble is never a figure on its own. "text" = a short plain description of what the picture shows (the people, animals and things in it, not the words in its bubbles), in the book's language; "box" = the whole drawing as [ymin, xmin, ymax, xmax] on a 0-1000 scale of the page.
 A page with no readable text gets an empty "blocks" array. Include every page.`;
 }
 
@@ -539,7 +542,11 @@ function isDctOnly(filter: unknown): boolean {
 // Scanned textbooks are skipped entirely: there every page is one big scan,
 // and "extracting" it would just duplicate the transcribed text as a photo.
 export function extractPdfImages(
-  pdf: PDFDocument
+  pdf: PDFDocument,
+  // For a few-page piece of a book: a logo can't be told from a picture
+  // within one piece, so every page that shows an image gets it and the
+  // caller, who sees the whole book, drops pictures repeated on many pages.
+  keepRepeated = false
 ): Map<number, DetectedChapterImage[]> {
   const byPage = new Map<number, DetectedChapterImage[]>();
   const pages = pdf.getPages();
@@ -606,10 +613,16 @@ export function extractPdfImages(
 
   const seen = new Set<string>();
   for (const candidate of candidates) {
-    // Logos/backgrounds repeated across many pages are not illustrations.
-    if ((refUsage.get(candidate.ref) || 0) > 2 || seen.has(candidate.ref)) continue;
     if (candidate.coversPage) continue;
-    seen.add(candidate.ref);
+    if (!keepRepeated) {
+      // Logos/backgrounds repeated across many pages are not illustrations.
+      if ((refUsage.get(candidate.ref) || 0) > 2 || seen.has(candidate.ref)) continue;
+      seen.add(candidate.ref);
+    } else if (seen.has(`${candidate.ref}@${candidate.pageNumber}`)) {
+      continue;
+    } else {
+      seen.add(`${candidate.ref}@${candidate.pageNumber}`);
+    }
     const list = byPage.get(candidate.pageNumber) || [];
     list.push({
       base64: Buffer.from(candidate.bytes).toString("base64"),
@@ -650,6 +663,14 @@ export interface GeminiOcrResult {
   chapters: any[];
 }
 
+export interface GeminiOcrPages {
+  totalPages: number;
+  pages: OcrPage[];
+  imagesByPage: Map<number, DetectedChapterImage[]>;
+  failedPages: number[];
+  models: string[];
+}
+
 export async function runGeminiOcr(
   binaryData: Buffer,
   mimeType: string,
@@ -657,6 +678,67 @@ export async function runGeminiOcr(
   language: string,
   onProgress: (completedPages: number, totalPages: number) => void
 ): Promise<GeminiOcrResult> {
+  const { totalPages, pages, imagesByPage, failedPages, models } = await readPagesWithGemini(
+    binaryData,
+    mimeType,
+    fileName,
+    language,
+    onProgress
+  );
+  if (failedPages.length >= totalPages) {
+    throw new Error(
+      "Gemini OCR could not read any page of this document. Check GEMINI_API_KEY and the server logs."
+    );
+  }
+  // Read-along needs words: a "book" of a few stray characters (85 pages
+  // once came back as 20) is reported, not published as an empty chapter.
+  const textChars = ocrTextLength(pages);
+  if (textChars < MIN_BOOK_TEXT_CHARS) {
+    console.warn(`[GEMINI-OCR] ${fileName}: only ${textChars} characters of text in ${totalPages} page(s).`);
+    throw new Error(almostNoTextMessage(totalPages));
+  }
+  return {
+    success: true,
+    engine: "gemini",
+    model: models.join(", ") || geminiOcrModels()[0],
+    filename: fileName,
+    pages: totalPages,
+    languagesUsed: ocrLanguagesUsed(language),
+    failedPages,
+    chapters: doclingChaptersFromOcrPages(pages, imagesByPage),
+  };
+}
+
+/** Characters of readable text (not pictures or words inside them) on OCR'd pages. */
+export function ocrTextLength(pages: OcrPage[]): number {
+  return pages.reduce(
+    (sum, p) => sum + p.blocks.filter((b) => isLessonText(b.kind)).reduce((n, b) => n + String(b.text || "").trim().length, 0),
+    0
+  );
+}
+
+export const MIN_OCR_TEXT_CHARS = MIN_BOOK_TEXT_CHARS;
+
+export function almostNoTextMessage(totalPages: number): string {
+  return `Almost no readable text was found in this file (${totalPages} page${totalPages === 1 ? "" : "s"}). If it is a scan, check that the pages are clear and upright; if it is a picture book, there is nothing for children to read aloud.`;
+}
+
+export function ocrLanguagesUsed(language: string): string[] {
+  return LANGUAGES_USED[language] || ["en"];
+}
+
+// Reads every page of a PDF (or one image) with Gemini, plus the pictures to
+// keep per page: embedded JPEGs copied out, and pictures cut out of rendered
+// pages at the boxes Gemini reported. Used for a whole book (runGeminiOcr)
+// and, on Vercel, for one few-page piece of a book per request.
+export async function readPagesWithGemini(
+  binaryData: Buffer,
+  mimeType: string,
+  fileName: string,
+  language: string,
+  onProgress: (completedPages: number, totalPages: number) => void = () => undefined,
+  options: { keepRepeatedImages?: boolean } = {}
+): Promise<GeminiOcrPages> {
   const isPdf =
     mimeType === "application/pdf" || /\.pdf$/i.test(fileName || "");
   let totalPages = 1;
@@ -700,7 +782,7 @@ export async function runGeminiOcr(
     }
     if (pdf) {
       try {
-        imagesByPage = extractPdfImages(pdf);
+        imagesByPage = extractPdfImages(pdf, options.keepRepeatedImages);
       } catch (error: any) {
         console.warn(
           `[GEMINI-OCR] Picture extraction skipped: ${error?.message || error}`
@@ -806,9 +888,7 @@ export async function runGeminiOcr(
     let pages = pageGroups.flat().sort((a, b) => a.pageNumber - b.pageNumber);
 
     if (failedPages.length >= totalPages) {
-      throw new Error(
-        "Gemini OCR could not read any page of this document. Check GEMINI_API_KEY and the server logs."
-      );
+      return { totalPages, pages, imagesByPage, failedPages: failedPages.sort((a, b) => a - b), models: [...modelsUsed] };
     }
 
     // A page cut out with pdf-lib can come back with no text when the copy
@@ -818,7 +898,7 @@ export async function runGeminiOcr(
     if (pdf) {
       const failed = new Set(failedPages);
       const empty = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
-        (n) => !failed.has(n) && !pages.some((p) => p.pageNumber === n && p.blocks.some((b) => b.kind !== "figure" && b.text.trim()))
+        (n) => !failed.has(n) && !pages.some((p) => p.pageNumber === n && p.blocks.some((b) => isLessonText(b.kind) && b.text.trim()))
       );
       if (empty.length > 0 && empty.length <= MAX_RESCUED_PAGES) {
         try {
@@ -837,7 +917,7 @@ export async function runGeminiOcr(
               }
             })
           ).flat();
-          const withText = rescued.filter((p) => p.blocks.some((b) => b.kind !== "figure" && b.text.trim()));
+          const withText = rescued.filter((p) => p.blocks.some((b) => isLessonText(b.kind) && b.text.trim()));
           if (withText.length) {
             const replaced = new Set(withText.map((p) => p.pageNumber));
             pages = [...pages.filter((p) => !replaced.has(p.pageNumber)), ...withText].sort((a, b) => a.pageNumber - b.pageNumber);
@@ -855,10 +935,14 @@ export async function runGeminiOcr(
       const figures: FigureBox[] = [];
       for (const page of pages) {
         if ((imagesByPage.get(page.pageNumber) || []).length > 0) continue;
+        const pictureTextBoxes = page.blocks
+          .filter((block) => block.kind === "picture_text" && Array.isArray(block.box))
+          .map((block) => block.box as number[]);
         for (const block of page.blocks) {
-          if (block.kind === "figure" && Array.isArray(block.box)) {
-            figures.push({ pageNumber: page.pageNumber, box: block.box, description: block.text });
-          }
+          if (block.kind !== "figure" || !Array.isArray(block.box)) continue;
+          // A speech bubble or label the model boxed as a picture.
+          if (isPictureTextOnly(block.box, pictureTextBoxes)) continue;
+          figures.push({ pageNumber: page.pageNumber, box: block.box, description: block.text });
         }
       }
       if (figures.length > 0) {
@@ -876,30 +960,7 @@ export async function runGeminiOcr(
       }
     }
 
-    // Read-along needs words: a "book" of a few stray characters (85 pages
-    // once came back as 20) is reported, not published as an empty chapter.
-    const textChars = pages.reduce(
-      (sum, p) => sum + p.blocks.filter((b) => b.kind !== "figure").reduce((n, b) => n + b.text.trim().length, 0),
-      0
-    );
-    if (textChars < MIN_BOOK_TEXT_CHARS) {
-      console.warn(`[GEMINI-OCR] ${fileName}: only ${textChars} characters of text in ${totalPages} page(s).`);
-      throw new Error(
-        `Almost no readable text was found in this file (${totalPages} page${totalPages === 1 ? "" : "s"}). If it is a scan, check that the pages are clear and upright; if it is a picture book, there is nothing for children to read aloud.`
-      );
-    }
-
-    const chapters = doclingChaptersFromOcrPages(pages, imagesByPage);
-    return {
-      success: true,
-      engine: "gemini",
-      model: [...modelsUsed].join(", ") || geminiOcrModels()[0],
-      filename: fileName,
-      pages: totalPages,
-      languagesUsed: LANGUAGES_USED[language] || ["en"],
-      failedPages: failedPages.sort((a, b) => a - b),
-      chapters,
-    };
+    return { totalPages, pages, imagesByPage, failedPages: failedPages.sort((a, b) => a - b), models: [...modelsUsed] };
   } finally {
     await (renderer as PdfPageRenderer | null)?.destroy().catch(() => undefined);
   }
