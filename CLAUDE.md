@@ -680,7 +680,7 @@ encouraged, never required — Next is always open (a teacher asked for this). R
 ## Chapter workbook (unit structure)
 
 Every published chapter has a workbook in the order teachers asked for: 📖 Lesson → ✏️ Fill in
-the blanks → ❓ Questions & answers → 🎯 I can… (learning outcomes) → 💭 What I learned
+the blanks → ❓ Questions & answers (→ SCERT exercises, below) → 🎯 I can… (learning outcomes) → 💭 What I learned
 (reflection + "I need help from my teacher") → 🎨 Activity.
 - **Server** (`server/unitWorkbook.ts`, unit tested; `GET /api/readings/:id/workbook`): a
   text-only workbook is always built from what publishing stored (key points, vocabulary, the
@@ -698,8 +698,147 @@ the blanks → ❓ Questions & answers → 🎯 I can… (learning outcomes) →
   later AI version never mixes with answers given to the old one) and sent as activity `unit`
   → `unitResponses/{studentId}_{readingId}` (scores, self-rating 0-2 per outcome, feeling,
   note, `needHelp` + `helpQuestion`, activity done); finishing gives 10 stars once a day.
+- **SCERT textbook exercises** (`src/data/workbookExercises.ts`, unit tested; `WorkbookExercises.tsx`):
+  the end-of-lesson exercise pattern of the SCERT books, as extra workbook steps shown only when a
+  chapter has them — ❓ Comprehension (A. answer the questions, B. **match the following**),
+  📚 Vocabulary (rhyming words — English, a **mind map** with two blank bubbles for the notebook,
+  words under heads), ✍️ Grammar & writing (grammar e.g. naming words, **conventions of writing** —
+  which sentence has its capital letter / full stop, writing tasks incl. "describe the picture in
+  4-5 sentences" when the chapter has pictures, oral skills), 🧩 Fun with words (jumbled words;
+  Telugu/Hindi by aksharas) or 🔢 Try these (maths: new sums of the same size as the chapter's).
+  `buildTextExercises` makes them from the chapter alone (vocabulary, sentences, the built-in
+  dictionary's categories, `mathsScenesFromText`; seeded, so the printed sheet matches the screen);
+  text-made naming words are `lenient` (only the listed words are asked, other taps are not wrong —
+  the dictionary is small). The AI workbook asks for them too (`EXERCISES_SCHEMA`) and
+  `normalizeAiExercises` checks each section (a grammar answer must be in its sentence, classify
+  heads must be used, a rhyme must rhyme, maths answers are numbers). `WORKBOOK_VERSION` stays 1:
+  older stored workbooks get the text exercises added when served (`withExercises`), and a child's
+  saved workbook picks up just the exercises. Answers are kept per child under `ex`
+  (`${section}:${index}`) and sent as `exercisesRight/Total`, `exerciseSections`, `writingDone`,
+  `oralDone` on the `unit` activity (`unitResponses`), shown in the Support board's workbook card.
+  Real SCERT workbook PDFs were not available; when they are, compare section names/order here.
 - **Print** (`src/services/printWorkbook.ts`): 🖨️ prints the workbook as a worksheet (name/roll
   line, blanks with word options, writing lines, I-can faces) through a hidden frame.
+
+## FLN practice per chapter (19 Oct)
+
+The short exercises SCERT/NIPUN Bharat foundational workbooks use, made from each published
+chapter's own words with no AI (instant, offline, and the same set every time, so the printed
+sheet matches what the child played).
+- **Builder** (`src/data/practice.ts`, shared, unit tested): `buildPractice(reading, DICTIONARY_WORDS)`
+  makes 🖼️ picture and word (chapter words the dictionary has a picture for), 👂 listen and choose,
+  🔤 first sound (heard, never shown — the written word gives it away; Telugu/Hindi: the base
+  letter), 🧩 missing letter (English wrong options are the other vowel/consonant class and
+  Telugu/Hindi ones another base letter, so a wrong choice never makes another real word),
+  🔀 words in order (short sentences whose words are all different) and 📖 word and meaning
+  (key vocabulary). `aksharas()` splits Telugu/Hindi words into aksharas (conjuncts kept
+  together); `practicePlan(grade)` gives Class 1-2 pictures and sounds, Class 3-5 a mix,
+  Class 6+ meanings and sentences; items alternate kinds; seeded by the reading id.
+- **Child** (`PracticePanel.tsx`, `openPractice()` → `PracticeHost` in `App.tsx`): 🎯 next to every
+  chapter (🏅 once done on this device, `ps_practice_<student>_<reading>`); one item at a time,
+  big buttons, the instruction said aloud in the child's screen language (`practice_*` keys in
+  `uiStrings.ts`), listening items then say the word; two misses show the answer; first tries
+  are sent as activity `practice` (`practiceResults`).
+- **Server** (`server/studentRoutes.ts`): `practiceResponses/{student}_{reading}` keeps the latest try
+  per chapter; the first try of a chapter each day adds `students.practice.<kind>.right/total` and a
+  star per right answer (≤12). `studentView.practice` reaches every competency check
+  (`competencies.ts`): first sound + missing letter → phonics (now shown for Class 1-3 without
+  labs), picture-word + meaning → vocabulary, words in order → comprehension, listen and choose →
+  decoding (at most "developing" without reading aloud).
+- **Teacher:** TLM → 🎯 FLN practice sheet ± answers (`printPractice.ts`; read-aloud items are
+  numbered and listed for the teacher), the child drawer's "FLN practice" panel (per skill + latest
+  chapters), work kind `practice` in the Support board, messages and the agent's `give_work`, and
+  `print_material` kinds `practice_sheet`/`practice_answers`.
+- Tested on 19 Oct in Chromium (phone size) on a test page with the real panel and a stand-in API:
+  11 items for a Class 1 chapter, a deliberate miss counted as not first try, the queued activity
+  exactly as the server expects.
+
+## FLN check per chapter (1 Nov)
+
+From the teacher's "Teacher Dashboard and few other changes" document: every published chapter has
+a four-part FLN check, evaluated from what the child does and shown to the teacher.
+- **Shared logic** (`src/data/flnCheck.ts`, unit tested): 📖 *reading sentences* —
+  `pickSentences` takes 3 sentences from the chapter (length by class, spread through it);
+  ⏱️ *oral reading fluency* — `pickPassage` (≈30 words Class 1 … 160 Class 9-10), words correct per
+  minute (`wordsCorrectPerMinute`) against `orfNorm(grade, language)`: NIPUN Bharat Class 2 45-60,
+  Class 3 60; Tholimettu Telugu Class 1 20, Class 2 25; other classes use the app goal and say so
+  (`govt: false`); bands meets / approaching (≥ half) / below; ❓ *reading comprehension* on that
+  passage — direct (answer in the passage), indirect (think) and open (own answer) questions;
+  ✍️ *writing* — the chapter's first picture and SCERT-style prompts ("Describe the picture in 4-5
+  sentences"), written on paper, marked by the teacher with a 10-mark rubric (`WRITING_RUBRIC`:
+  ideas 4, sentences 3, spelling/capitals/full stops 3). `buildTextFlnCheck` (no AI: cloze direct
+  questions from the passage + a discussion/template open question) answers at once; the AI
+  version (`FLN_CHECK_SCHEMA`, `normalizeAiFlnCheck`: a direct answer must be in the passage) is
+  made in the background like the workbook and stored on the reading as `flnCheck`.
+- **Routes** (`server/flnRoutes.ts`, `createFlnRouter(generate)`): `GET /api/readings/:id/fln-check`
+  (`pending` while AI questions are made, `[FLN]` log line); `POST /api/student/fln/:readingId`
+  `{part: sentences|orf|comprehension|writing}` → `flnChecks/{student}_{reading}` (tries counted by
+  the server; open answers marked 0-2 by AI with a reason, `OPEN_EVAL_SCHEMA`, interactive — the
+  browser's own score and "expected" points are ignored; no AI = "your teacher will mark it");
+  `GET /api/student/fln` (own results); `GET /api/class/:grade/fln[?readingId=]` (staff: chapter
+  summaries via `classChapterFln`, or each child with results); `PATCH
+  /api/class/:grade/fln/:studentId/:readingId` `{answers: {index: mark|null}, writing: {rubric, note}}`
+  (the teacher's mark always wins, `answerScore`).
+- **Child** (`FlnCheckPanel.tsx`, `openFlnCheck()` → `FlnCheckHost` in `App.tsx`): 🧪 next to every
+  chapter; parts menu, each part saved when finished; reading uses `speechRecognition` word by
+  word (missed words in red, tries). Sarvam transcribes ≤ ~29 s, so ORF is a timed read of up to
+  29 s scaled to a minute (time = the longer of wall clock and heard speech). Results show beside
+  every chapter title (`FlnChips`) and on My progress ("My reading checks").
+- **Teacher**: class dashboard → 🧪 FLN checks (`FlnPanel.tsx`): per chapter checked / median ORF /
+  % meeting the norm / comprehension / writing marked; per child sentences with missed words and
+  tries, ORF with missed words, every answer with the AI mark and reason and a mark to change,
+  writing rubric + note, Excel, "Writing sheet" print. The curriculum map shows the class's FLN
+  results under each lesson; the FLN assessment round's suggestion (`suggestEntry`) uses each
+  child's latest measured ORF and comprehension first; work kind `fln` (Support board, messages,
+  agent `give_work`); agent read tool `fln_results`; `open_screen class_fln`.
+
+## Maths chapters: a test, not read-aloud (7 Nov)
+
+The owner asked for no read-along in maths and direct tests with questions & answers instead.
+- **Per-subject chapter plan** (`src/data/chapterActions.ts`, unit tested): `chapterPlan(chapter)` →
+  maths (`isMathsReading`) = primary `test`, buttons Watch · Q&A · Workbook; every other subject =
+  primary `read`, buttons Watch · Practice · Reading check · Workbook. `ChapterActionButtons.tsx`
+  renders the buttons (moved out of `SubjectStoriesPage.tsx`); the page's `openChapter` sends a
+  maths chapter (row tap, book Start/Continue) to the test, and `TeacherMessagesCard` does the same
+  for maths work a teacher gives.
+- **Test builder** (`src/data/mathsTest.ts`, unit tested, no AI, seeded by reading id):
+  `buildMathsTest(reading)` takes the sums, products, shares, fractions, money, times, lengths,
+  patterns, place values, graphs and shapes the chapter writes out (`mathsScenesFromText`) — the
+  chapter's own example first ("From your chapter"), then new ones of the same kind and number size,
+  then the chapter's own quiz questions, filled to 6 with class-level sums (`mathsLimitForGrade`).
+  Each question has 4 options and a worked answer (column steps with carries/borrows, place names in
+  English/Telugu/Hindi); word problems follow the chapter's script.
+- **Child** (`MathsTestPanel.tsx`, `openMathsTest()` → `MathsTestHost` in `App.tsx`): tabs Test / Q&A;
+  one question at a time, two misses show the answer, the worked answer after every question; Q&A
+  lists all questions with "Show the answer"; 🖨️ prints the test (Test tab) or the answer key (Q&A tab,
+  `printMathsTest.ts`). Finishing records `quiz` with `maths: {kind: {right, total}}`; the server keeps
+  `students.mathsTests.<kind>` (first try of the day) instead of the reading-comprehension counters, and
+  a local `ps_mathstest_<student>_<reading>` marks the chapter done in the book list.
+- **Teacher:** numeracy competencies (`competencies.ts`) take the better of Learn & Play stars and
+  maths test first tries (`MATHS_TEST_COMPETENCY_KINDS`: operations = sums/differences/products/shares,
+  number sense = patterns/place value/graphs, shapes, measurement = time/length/money, fractions).
+
+## Teacher Handbook and TLM library (1 Nov)
+
+- **TLM library** (teacher tab "TLM & materials" opens on 📚 TLM library; printables are the second
+  view; `src/data/tlmLibrary.ts`, `TlmLibrary.tsx`, unit tested): 20 low-cost materials (picture-word
+  cards, letter–sound wheel, word wall, sentence strips, picture chart, story sequence cards,
+  puppets, vowel-sign chart, question dice, bundles and sticks, number line, ten frame, abacus,
+  place-value pocket chart, clock, play money, fraction kit, shapes/tangram, hanger balance,
+  pictograph, germination jar, weather calendar). Each has a drawing (`TlmPicture.tsx`, plain SVG,
+  offline), what children learn, competencies (`competencies.ts` ids), materials, how to make,
+  how to use, a version per reading level, what to look for, and the app printable that goes with
+  it. `tlmsFor({grade, subject, competency, query})` filters; "Print this card" (`tlmCardHtml`) and
+  "Ask Mitra how to use it". These are common FLN classroom practices, not SCERT handbook text.
+- **Teacher Handbook** (teacher tab "Teacher Handbook", `src/data/teacherHandbook.ts`,
+  `HandbookPanel.tsx`): FLN goals and norms (the ORF table is generated from `orfNorm`), SCERT
+  period steps, the chapter FLN check and its rubric, multi-level teaching, the assessment year
+  (baseline/midline/endline dates, FA tools), Need Help / Go Ahead / Very Good, using TLM, remedial
+  ideas per competency (`CLASSROOM_IDEAS`), the daily routine, the curriculum's aims (SCF 2011,
+  NCF-FS). Every section names its source (summaries in `curriculum-research/`), has buttons that
+  open the matching screen (`TEACHER_OPEN_EVENT`) and questions for Mitra; "Print handbook".
+- **Agent**: read tools `handbook {topic?}` and `tlm_library {grade, subject?, competency?, query?}`,
+  `print_material` kind `tlm_card` (`id`), `open_screen handbook`.
 
 ## Reading levels (multi-level teaching)
 
@@ -772,6 +911,64 @@ one big button opens the work (reader at their level, workbook, Learn & Play, di
   show 🔒 "Finish … first" on the subject page (work the teacher gives still opens).
 - The class dashboard is split into views: 🙋 Support today, 🧭 Levels & competencies,
   📋 Report, 📈 Progress & students.
+- **Registers** (teacher tab "Registers", `RegistersPanel.tsx`; pure logic in
+  `src/data/registers.ts`, unit tested; routes in `server/registerRoutes.ts`, staff, own school):
+  - *Attendance*: everyone starts present, the teacher taps who is away; 📱 marks children who
+    used the app that day (`suggestPresent`, from `dailyActivity` — a hint, never the record).
+    `GET/PUT /api/class/:grade/attendance` (`{day, present}`, only children of that class, no
+    future days) → `attendance/{school}_{grade}_{day}`; `GET .../attendance/month?month=` feeds
+    the monthly register (`monthRegister`: P/A per day, % per child, print + Excel) and the
+    "away the last 3 days" follow-up list (`absentStreak`).
+  - *FLN assessment rounds* (baseline / midline / endline per academic year, June-May,
+    `academicYear`): reading level (beginner / letters / words / paragraph / story), words correct
+    per minute, comprehension of 3, maths level (beginner / 1-9 / 10-99 / + − / × ÷), absent,
+    note. A round not saved yet is pre-filled ✨ by `suggestEntry` from the app (reading aloud
+    accuracy × speed vs `orfTargetWpm`; practice first-sound/missing-letter/listen when a child
+    has not read aloud; quiz share; numeracy competency statuses); the teacher listens to each
+    child and changes anything. `GET /api/class/:grade/assessments?year=`,
+    `PUT .../assessments/:round` (`cleanEntry` clamps) → `assessmentRounds/{school}_{grade}_{year}_{round}`.
+    Shows level bars and ▲/▼ change since the earlier round; print + Excel. The official
+    Telangana sheet could not be read (see `curriculum-research/`), so these are the common level
+    ladders and the page says the official sheet may ask for more.
+  - *Period plan*: any published chapter → `periodPlan` fills the SCERT period steps (English:
+    face sheet → listening → reading → post-reading → editing; Telugu/Hindi: oral language →
+    … → story time) with the chapter's words, sentences and questions; other subjects get a
+    sequence marked "suggested". Printable. The agent can open the tab (`open_screen registers`).
+- **Curriculum map** (teacher tab "Curriculum", `CurriculumPanel.tsx`; pure logic in
+  `src/data/curriculumMap.ts`, unit tested; `server/curriculumRoutes.ts`, staff, own school):
+  every chapter of the class's year per Subject Hub tile — the SCERT textbook chapters for
+  Classes 6-10 (`telanganaSyllabus.ts`, a published chapter linked by `matchByTitle`, also used by
+  `SyllabusPanel`), then published chapters not in the syllabus, then Learn & Play labs not
+  already on a syllabus chapter (`buildCurriculumMap`). Each row has the teacher's plan (month of
+  the June-April year, `academicMonths`; "Taught" date) and its pace (taught / this month /
+  behind plan / later / no month), plus what the class did: read by n of the class
+  (`completedStoryIds`), accuracy, workbooks done, practice share, lab played / 2+ stars
+  (`chapterStats`, `labStats`). "Spread the unplanned chapters" fills the months left
+  (`spreadOverYear`); "Print year plan" prints month by month (`planByMonth`).
+  `GET /api/class/:grade/curriculum?year=` (chapters with their workbook "I can…" statements,
+  `workbookOutcomes` in `server/unitWorkbook.ts`, stats, plan) and
+  `PUT /api/class/:grade/curriculum/plan` `{year, entries: {key: {month?, taughtOn?}}}` (null
+  clears; `cleanPlanUpdate`) → `curriculumPlans/{school}_{grade}_{year}.entries`. Row keys are
+  `syl:<book>:<unit>:<no>`, `reading:<id>`, `lab:<id>`.
+  - *Learning outcomes* view (`outcomeRows`): for each chapter, every "I can…" statement with how
+    many children rated it 🟢 I can / 🟡 a little / 🔴 not yet in the workbook (`unitResponses.outcomes`),
+    weakest first; under half "I can" (2+ ratings) is marked ⚠️, and "📌 Give the workbook again"
+    sends it to the children whose ratings average under "a little" (`needHelp`). A workbook
+    whose AI version arrived after a child answered the text version may have different
+    statements; ratings are matched by position.
+  - Official coded SCERT learning outcomes per class could not be read (`curriculum-research/`),
+    so outcomes come from each chapter's own objectives / workbook.
+- **Headmaster roll-up** (headmaster tab "Registers & FLN", `SchoolRegistersPanel.tsx`;
+  `buildSchoolRegisters` in `server/schoolRegisters.ts`, unit tested; `GET /api/school/registers?month=`,
+  admins only, own school or superadmin's `?schoolId=`): for every class with children, the
+  month's attendance (% of child-days present, days marked, children under 75%, away the last 3
+  days), the latest FLN round saved this academic year (share reading words+ / a paragraph+ /
+  story, maths + − or more, children who moved up/down a reading level since the round before)
+  and the curriculum pace (taught / total, behind plan, this month — the same
+  `buildCurriculumMap` as the teacher's tab, from `curriculumPlans`). School totals, Mitra's notes
+  (no attendance marked, under 75%, children away 3 days, no FLN round, behind plan, no year plan,
+  more children moving down than up), "Open class" → that class's dashboard, print (signature
+  line) and Excel. The agent's `open_screen registers`/`curriculum` opens this tab for a headmaster.
 
 ## Shakthi Mitra, the teacher's agent
 
@@ -823,6 +1020,20 @@ class Support view opens it with a starter question (`askMitra()`).
   `explainer` (`EXPLAINER_VERSION`). Scene visuals: `count` (maths — `countSpecFrom` turns
   op/a/b into a `CountingScene`, numbers clamped: sums ≤ 20, counts ≤ 20), `fact`, `word`,
   `compare`, `cycle`, `sequence`, `parts`, `sort`, `change`.
+- **Maths chapters animate their method** (`src/data/mathsScenes.ts`, unit tested;
+  `src/components/learnplay/MathsScenes.tsx`): besides `count` (≤ 20), the templates `numberline`
+  (jumps, skip counting, patterns, integers), `placevalue` (thousands/hundreds/tens/ones blocks +
+  expanded form), `column` (column addition/subtraction with carries and borrows, `columnSteps`),
+  `array` (multiplication rows), `share` (division by dealing out, remainder shown), `fraction`
+  (circle/bar, optional second fraction compared), `shape` (sides/corners counted; square/rectangle
+  perimeter + area; `angle` with degrees and type), `clock`, `money` (notes and coins counted,
+  `moneyPieces`), `measure` (ruler), `bars` (bar graph) and `graph` (y = ax + b with a table of
+  values). `mathsVisualFrom` checks the AI's numbers (impossible ones drop the scene). Without the
+  AI, `mathsScenesFromText` finds a maths chapter's own sums, products, shares, fractions,
+  rupees, times, cm, number patterns, place values, y = mx + c and shape words (Telugu/Hindi digits
+  and shape words too) and animates them with that sentence as narration. `EXPLAINER_VERSION` 2;
+  `explainerUpToDate` keeps stored version-1 explainers of non-maths chapters, so only maths
+  chapters get a new AI request.
 - **Player** (`ExplainerPlayer.tsx`, `openExplainer()` → `ExplainerHost` in `App.tsx`): narrates
   each scene (kidSpeech) and moves on by itself; Back/Pause/Next; while `pending` it re-asks
   every 12 s (4 times) and swaps in the AI version (or offers it if the child is mid-way).
@@ -918,11 +1129,23 @@ For children who can't read yet: pictures and voice first, screens in English, T
 - **Roster and login:** `scripts/seedStudents.ts` (`npm run seed:students`) keeps `students`
   docs for Class 1-10 (roll numbers as strings; ids `PS2026<class><roll>`, Arjun Kumar keeps
   `PS20260017`, Class 5 roll 17). Re-running it rewrites names/classes but never a child's progress.
-  Students sign in on `LoginPage` by tapping their class, then their name (or typing their
-  roll number); `StudentClassRollFields` shows the class list from `GET /api/auth/class-roster`
-  (public, rate limited, cached: first name + surname initial, roll, avatar — no ids or full
-  names) and confirms "name · class · roll" before signing in; `POST /api/auth/student-login` (`server/studentRoutes.ts`, rate
-  limited) finds the child, upserts `users/student_<id>` (role `student`) and returns a Firebase
+  Students sign in on `LoginPage` with the **school sign-in code** (once per device), then by
+  tapping their class, then their name (or typing their roll number). The code
+  (`server/schoolCode.ts`, `schools/{id}.signInCode`, 6 characters without 0/O/1/I/L) exists because
+  class + roll alone let anyone on the internet sign in as any child, and the class list was public
+  for every school (20 Nov audit). The device remembers it (`ps_school_code`,
+  `src/services/schoolCode.ts`); `/login?school=CODE` fills it in; a changed code sends the device
+  back to the code step. Teachers see it in Students & roll numbers and on the printed sign-in
+  cards; headmasters can make a new one (`GET /api/school/sign-in-code`, `POST
+  /api/school/sign-in-code/reset`, admins only); `seed:firebase` creates and prints one. **A school
+  has no code until a teacher opens Students & roll numbers (or the seed runs), and no child can
+  sign in until then.** `GET /api/auth/school?code=` checks a code; `GET /api/auth/class-roster?code=&grade=`
+  (rate limited, cached per school: first name + surname initial, roll, avatar — no ids or full
+  names) and `POST /api/auth/student-login` `{schoolCode, grade, rollNumber}` search only that
+  school. Wrong codes are counted per client IP (60 per 10 min, then 429); right sign-ins never
+  count, since a whole class shares the school's IP (sign-in 120/min, roster 150/min per IP, the
+  global `/api` limit 3000/min per IP). The client confirms "name · class · roll" before signing
+  in; `student-login` (`server/studentRoutes.ts`) finds the child, upserts `users/student_<id>` (role `student`) and returns a Firebase
   **custom token** → `signInWithCustomToken` (`firebaseAuthService.loginStudentByRoll`). The
   browser therefore never says which student it is; the anonymous session and
   `/auth/student-session` are gone, and so are `/reading-sessions` + `/sync/reading-sessions`,
@@ -994,8 +1217,8 @@ For children who can't read yet: pictures and voice first, screens in English, T
   tabs for class dashboards, **Teachers**, students and published books.
 - **Class lists** (`RosterPanel.tsx`, teachers and admins, own school only): `GET/POST
   /api/school/students`, `PATCH /api/school/students/:id` (name, roll, class, picture, active).
-  Roll numbers are unique per class **across schools** among active children, because sign-in
-  asks only for class + roll. "Left school" deactivates (progress kept, `users/student_<id>`
+  Roll numbers are unique per class **within a school** among active children (sign-in is
+  school code + class + roll). "Left school" deactivates (progress kept, `users/student_<id>`
   marked `active:false`, tokens revoked); the public class roster cache is cleared on every
   change (`forgetRoster`). "Sign-in cards" prints each child's name, class and roll number.
   Children added in the app carry `addedBy`, and `seed:students` never deletes them (it still
@@ -1021,6 +1244,10 @@ a Telugu story, Hindi quiz — stays in its own language and script.
   library, class dashboard, school admin, superadmin — for the sidebar, `/` and any in-app jump
   to `landing` while signed in. The public landing page shows the signed-out navbar, so "Home"
   used to look like a logout.
+- **My progress** (`StudentProfilePage.tsx`, route `student_profile`, URL `/profile`, sidebar
+  "My progress"): the child's stars / streak / stories, quick actions (word struggles, voice and
+  mic, reward chest, certificates) and the reading garden (`StudentProgressHub.tsx`) moved here
+  from the student home (a teacher asked for the home page to be only for choosing what to learn).
 - The signed-in sidebar is fixed at 76px; `App.tsx`'s `<main>` offsets every screen except
   landing/login/reader — pages must not add their own `pl-[76px]`.
 - **One sign-in per browser:** the session (localStorage) and the Firebase account (IndexedDB)
@@ -1192,10 +1419,12 @@ and are skipped until the voice detector hears speech.
 
 ## Working on this repo (branch policy)
 
-This repo has several long-lived branches under active independent development
-(`master`, `working-branch-v2`, `BackEnd_Test`) plus `Pranay's-Branch`, which is the
-integration branch actually being developed against day-to-day. **Do not push to any branch
-other than the one you were explicitly told to work on.** When another branch gets new
+**From 19 Oct 2026 development happens directly on `master`** (the owner's instruction), which
+is also what the Vercel production deploy builds. `Pranay's-Branch` was the day-to-day
+integration branch until then and is fully merged into `master` (PRs #7, #9-#11); don't keep
+working on it. `working-branch-v2` and `BackEnd_Test` are older long-lived branches under
+independent development. **Do not push to any branch other than the one you were explicitly
+told to work on.** When another branch gets new
 commits, evaluate each change on its own merits before pulling it in — a same-named file
 changing elsewhere does not mean it's an improvement (see this branch's OCR migration commit
 for a concrete example: a same-day `working-branch-v2` commit added a PyMuPDF "native PDF
@@ -1243,10 +1472,47 @@ For read-aloud, launch Chromium with `--use-fake-device-for-media-stream
 --use-file-for-fake-audio-capture=<speech.wav>%noloop` (make the WAV with Gemini TTS). In a
 sandbox whose egress proxy Chromium can't CONNECT through, relay `googleapis.com` /
 `firebaseapp.com` requests via `context.route()` + Node `fetch`. Faculty/admin password is
-`FIREBASE_SEED_PASSWORD`; students sign in with class + roll number (e.g. Class 5, roll 17 = Arjun
-Kumar). For API tests, exchange the custom token from `/api/auth/student-login` for an ID token
+`FIREBASE_SEED_PASSWORD`; students sign in with the school code `seed:firebase` printed, then
+class + roll number (e.g. Class 5, roll 17 = Arjun Kumar). Local emulators: build with
+`VITE_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` (`src/services/firebase.ts`) and run the server
+with `FIREBASE_AUTH_EMULATOR_HOST`/`FIRESTORE_EMULATOR_HOST`; a stand-in Gemini
+(`GOOGLE_GEMINI_BASE_URL`, `SPEECH_PROVIDER=gemini`) can return a fixed transcript to test read-aloud
+scoring. For API tests, exchange the custom token from `/api/auth/student-login` for an ID token
 with Identity Toolkit's `accounts:signInWithCustomToken`. Reset any test activity afterwards —
 the class dashboard shows everything in `readingSessions`/`wordPractice`.
+
+## Audit fixes (20 Nov)
+
+- **Student sign-in needs the school code** (see Students, classes and security).
+- **School scoping fails closed:** `requireRole` refuses a teacher/headmaster profile without
+  `schoolId` (every scoped query used to treat "no school" as "all schools"); an admin manages only
+  readings stamped with their own school (`canManageReadings`); staff read a reading, its images,
+  workbook, explainer only in their own school (`studentMayRead` now covers every role);
+  `/api/lessons/:id` diagnostics are the caller's school only; an OCR job is readable only by the
+  teacher who uploaded it (`ownerUid`, UUID job ids).
+- `/api/ai/providers`, `/api/ollama/health`, `/api/ocr/health` are superadmin-only;
+  `/api/server-health` no longer shows the OCR service URL.
+- **Pictures are checked** (`server/imageCheck.ts`, unit tested): only real JPEG/PNG/WebP
+  (magic bytes; the type is taken from the bytes, not the request) under ~700 KB are stored.
+- `GET /api/readings` fetches only the list fields (`select`) up to 3,000 chapters; it used to
+  stop at 200 documents in index order, silently dropping chapters of bigger schools.
+- `vercel.json` sends security headers for the static app too (the Express headers only reach
+  `/api/*` on Vercel) and a **report-only** Content-Security-Policy: check the browser console on
+  the real domain, then switch it to `Content-Security-Policy`.
+- **No-AI fallbacks** for the three AI features that used to fail without Gemini/Ollama: the week
+  plan (`buildTextClassPlan`, `source: "text"`), Ask Shakthi Mitra (`server/tutorFallback.ts`:
+  meaning, saying, sentence, explain, quiz, new word from the dictionary and the page) and the
+  teacher agent (`classSummaryAnswer`: need help, questions waiting, not read, not practised,
+  next chapter). Unit tested in `server/tutorFallback.test.ts`.
+- **English read-aloud is no longer over-lenient** (`englishNearMatch` in `src/services/phonetic.ts`):
+  the edit-distance rule accepted "thirty" for "thirsty", "ship" for "shop", "seven" for
+  "seventy". English speech recognition writes real words, so a near spelling is a misread; only a
+  one-letter variant in an 8+ letter word (neighbour/neighbor) is forgiven. Telugu/Hindi keep their
+  spelling-variant rules. Words per minute are never above 250 (`MAX_READ_ALOUD_WPM`): a voice
+  detector that caught part of the reading showed 312 words/min.
+- The landing page said "Class 1–5"; the app, brochure and deck are Class 1–10.
+- `seed:firebase` refuses to run without `FIREBASE_SEED_PASSWORD` (it used to fall back to a
+  password written in this public repository).
 
 ## Known non-blocking inconsistencies
 

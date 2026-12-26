@@ -28,7 +28,16 @@ export type StudentActivity =
     }
   | { type: 'game'; chapterId: string; subject?: string; score: number; total: number; stars: number; day?: string }
   | { type: 'word'; word: string; language: string; accuracy: number; day?: string }
-  | { type: 'quiz'; storyId: string; correct: number; total: number; day?: string }
+  | { type: 'quiz'; storyId: string; correct: number; total: number; day?: string; maths?: Record<string, { right: number; total: number }> }
+  // Chapter practice (PracticePanel): first tries per kind.
+  | {
+      type: 'practice';
+      readingId: string;
+      chapterTitle: string;
+      subject?: string;
+      results: Partial<Record<string, { right: number; total: number }>>;
+      day?: string;
+    }
   // Where the child stopped in a story or Learn & Play chapter (see resumePoints.ts).
   | { type: 'position'; key: string; page: number; total: number; step?: string; done?: boolean; day?: string }
   // A chapter workbook (UnitWorkbookPanel): scores, self-rating, reflection, a call for help.
@@ -42,6 +51,13 @@ export type StudentActivity =
       blanksTotal: number;
       questionsKnown: number;
       questionsTotal: number;
+      /** SCERT exercise sections: checkable items right on the first try, and per section [right, total]. */
+      exercisesRight?: number;
+      exercisesTotal?: number;
+      exerciseSections?: Record<string, [number, number]>;
+      /** Writing / oral tasks the child ticked as done. */
+      writingDone?: number;
+      oralDone?: number;
       outcomes: number[];
       reflection: { feeling: '' | 'easy' | 'ok' | 'hard'; note: string };
       needHelp: boolean;

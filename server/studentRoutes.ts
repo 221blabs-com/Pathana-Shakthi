@@ -7,9 +7,12 @@ import { Router, Response } from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { effectiveReadingLevel, isReadingLevel } from "../src/data/readingLevels";
 import { isEasySetting, isUiLang } from "../src/data/uiStrings";
+import { PRACTICE_KIND_LIST } from "../src/data/practice";
+import { MATHS_TEST_KINDS } from "../src/data/mathsTest";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "./firebaseAdmin";
 import { AuthenticatedRequest, requireFirebaseUser, requireRole } from "./firebaseRoutes";
 import { forgetProfile, rateLimit } from "./security";
+import { schoolForCode } from "./schoolCode";
 
 // Primary (1-5) and high school (6-10), Telangana State Board.
 export const VALID_GRADES = Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`);
@@ -20,6 +23,7 @@ const clampNumber = (value: unknown, min: number, max: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min;
 };
 const cleanString = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
+const EXERCISE_SECTIONS = new Set(["match", "rhymes", "classify", "grammar", "conventions", "jumbles", "problems"]);
 export const todayKey = (date = new Date()) => date.toISOString().slice(0, 10);
 
 export function studentUid(studentId: string) {
@@ -50,6 +54,10 @@ export function studentView(id: string, s: any) {
     positions: s.positions || {},
     quizCorrect: s.quizCorrect || 0,
     quizTotal: s.quizTotal || 0,
+    // Chapter practice, first tries per kind (src/data/practice.ts).
+    practice: s.practice || {},
+    // Maths chapter tests, first tries per kind of question (src/data/mathsTest.ts).
+    mathsTests: s.mathsTests || {},
     // The teacher's choice (null = automatic) and the level the reader uses.
     readingLevelSet: isReadingLevel(s.readingLevel) ? s.readingLevel : null,
     readingLevel: effectiveReadingLevel(s, s.grade),
@@ -61,34 +69,93 @@ export function studentView(id: string, s: any) {
 }
 
 /* ---------------------------------------------------------------
-   GET /api/auth/class-roster?grade=Class 3
-   Who is in a class, for the sign-in screen: first name + initial, roll
-   number and avatar only (no ids, no full names, no progress), cached and
-   rate limited, so a child can find their own name without an account.
+   Sign-in screen: school code → class list → student sign-in.
 ---------------------------------------------------------------- */
 const rosterCache = new Map<string, { at: number; students: any[] }>();
-export const forgetRoster = (grade: string) => rosterCache.delete(grade);
+// Clears every school's cached list for that class (rare: a teacher edited it).
+export const forgetRoster = (grade: string) => {
+  for (const key of rosterCache.keys()) if (key.endsWith(`|${grade}`)) rosterCache.delete(key);
+};
 export const shortName = (name: string) => {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
   if (parts.length <= 1) return parts[0] || "";
   return `${parts[0]} ${parts[parts.length - 1][0]}.`;
 };
-router.get("/auth/class-roster", rateLimit("class-roster", 30, 60_000), async (req, res: Response) => {
+const WRONG_CODE = "That school code is not right. Ask your teacher for your school's sign-in code.";
+// Guessing codes: a client (one school's shared IP, so only wrong codes
+// count, never the class's normal sign-ins) gets 60 wrong codes per 10 min (31^6 codes: guessing stays hopeless).
+const wrongCodes = new Map<string, { count: number; resetAt: number }>();
+const WRONG_CODE_MAX = 60;
+const WRONG_CODE_WINDOW_MS = 10 * 60_000;
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of wrongCodes) if (v.resetAt <= now) wrongCodes.delete(k);
+}, 60_000).unref?.();
+const codeClient = (req: any) => String(req.ip || req.socket?.remoteAddress || "unknown");
+function codeGuessLimit(req: any, res: Response, next: () => void) {
+  const entry = wrongCodes.get(codeClient(req));
+  if (entry && entry.resetAt > Date.now() && entry.count >= WRONG_CODE_MAX) {
+    const retryAfter = Math.ceil((entry.resetAt - Date.now()) / 1000);
+    res.setHeader("Retry-After", String(retryAfter));
+    return res.status(429).json({ error: `Too many wrong school codes. Please wait ${Math.ceil(retryAfter / 60)} minutes and ask your teacher.` });
+  }
+  next();
+}
+function noteWrongCode(req: any) {
+  const key = codeClient(req);
+  const now = Date.now();
+  const entry = wrongCodes.get(key);
+  if (!entry || entry.resetAt <= now) wrongCodes.set(key, { count: 1, resetAt: now + WRONG_CODE_WINDOW_MS });
+  else entry.count += 1;
+  console.warn(`[AUTH] Wrong school code from ${key}.`);
+}
+
+/* ---------------------------------------------------------------
+   GET /api/auth/school?code=AB3K9P — checks a school code before the
+   device remembers it, and gives the school's name to show.
+---------------------------------------------------------------- */
+router.get("/auth/school", codeGuessLimit, async (req, res: Response) => {
+  if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
+  try {
+    const school = await schoolForCode(req.query.code);
+    if (!school) {
+      noteWrongCode(req);
+      return res.status(404).json({ error: WRONG_CODE });
+    }
+    return res.json({ school: { name: school.name } });
+  } catch (error: any) {
+    console.error("School code error:", error?.message || error);
+    return res.status(500).json({ error: "Could not check the school code." });
+  }
+});
+
+/* ---------------------------------------------------------------
+   GET /api/auth/class-roster?code=AB3K9P&grade=Class 3
+   Who is in a class of that school, for the sign-in screen: first name +
+   initial, roll number and avatar only (no ids, no full names, no progress).
+---------------------------------------------------------------- */
+router.get("/auth/class-roster", rateLimit("class-roster", 150, 60_000), codeGuessLimit, async (req, res: Response) => {
   if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
   const grade = cleanString(req.query.grade, 20);
   if (!VALID_GRADES.includes(grade)) return res.status(400).json({ error: "Unknown class." });
-  const hit = rosterCache.get(grade);
-  if (hit && Date.now() - hit.at < 60_000) return res.json({ grade, students: hit.students });
   try {
+    const school = await schoolForCode(req.query.code);
+    if (!school) {
+      noteWrongCode(req);
+      return res.status(401).json({ error: WRONG_CODE, code: "school_code" });
+    }
+    const key = `${school.id}|${grade}`;
+    const hit = rosterCache.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return res.json({ grade, schoolName: school.name, students: hit.students });
     const { db } = getFirebaseAdmin();
-    const snap = await db.collection("students").where("grade", "==", grade).get();
+    const snap = await db.collection("students").where("schoolId", "==", school.id).where("grade", "==", grade).get();
     const students = snap.docs
       .filter((d) => d.get("active") !== false)
       .map((d) => ({ rollNumber: String(d.get("rollNumber") || ""), name: shortName(d.get("name")), avatar: d.get("avatar") || "🧒" }))
       .filter((s) => s.rollNumber)
       .sort((a, b) => Number(a.rollNumber) - Number(b.rollNumber));
-    rosterCache.set(grade, { at: Date.now(), students });
-    return res.json({ grade, students });
+    rosterCache.set(key, { at: Date.now(), students });
+    return res.json({ grade, schoolName: school.name, students });
   } catch (error: any) {
     console.error("Class roster error:", error?.message || error);
     return res.status(500).json({ error: "Could not load the class list." });
@@ -96,9 +163,9 @@ router.get("/auth/class-roster", rateLimit("class-roster", 30, 60_000), async (r
 });
 
 /* ---------------------------------------------------------------
-   POST /api/auth/student-login  { grade: "Class 3", rollNumber: "2" }
+   POST /api/auth/student-login  { schoolCode: "AB3K9P", grade: "Class 3", rollNumber: "2" }
 ---------------------------------------------------------------- */
-router.post("/auth/student-login", rateLimit("student-login", 12, 60_000), async (req, res: Response) => {
+router.post("/auth/student-login", rateLimit("student-login", 120, 60_000), codeGuessLimit, async (req, res: Response) => {
   if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
   const grade = cleanString(req.body?.grade, 20);
   const roll = cleanString(req.body?.rollNumber, 10).replace(/^0+(?=\d)/, "");
@@ -106,12 +173,18 @@ router.post("/auth/student-login", rateLimit("student-login", 12, 60_000), async
     return res.status(400).json({ error: "Choose your class and type your roll number." });
   }
   try {
+    const school = await schoolForCode(req.body?.schoolCode);
+    if (!school) {
+      noteWrongCode(req);
+      return res.status(401).json({ error: WRONG_CODE, code: "school_code" });
+    }
     const { auth, db } = getFirebaseAdmin();
     const snap = await db
       .collection("students")
+      .where("schoolId", "==", school.id)
       .where("grade", "==", grade)
       .where("rollNumber", "==", roll)
-      .limit(2)
+      .limit(5)
       .get();
     const doc = snap.docs.find((d) => d.get("active") !== false);
     if (!doc) {
@@ -229,10 +302,13 @@ export function prefsUpdate(body: any): Record<string, unknown> | string {
      wpm, durationSeconds, wordsRead, totalWords, starsEarned, struggledWords }
    { type: "game", chapterId, subject, score, total, stars }
    { type: "word", word, language, accuracy }
-   { type: "quiz", storyId, correct, total }
+   { type: "quiz", storyId, correct, total, maths?: {kind: {right, total}} }
+     (maths: a maths chapter test, counted for the numeracy competencies)
    { type: "unit", readingId, chapterTitle, subject, step, blanksCorrect, blanksTotal,
      questionsKnown, questionsTotal, outcomes[0-2], reflection{feeling,note}, needHelp,
      helpQuestion, activityDone, done }  (a chapter workbook; 10 stars once a day when done)
+   { type: "practice", readingId, chapterTitle, subject, results: {kind: {right, total}} }
+     chapter practice (src/data/practice.ts), first tries; counted once a chapter a day
    { type: "position", key: "story_<id>" | "lab_<id>", page, total, step?, done? }
      where the child stopped (done = finished: the place is removed)
    Values are clamped; the student and class come from the signed-in profile.
@@ -350,15 +426,34 @@ router.post(
         const total = Math.round(clampNumber(body.total, 1, 10));
         const correct = Math.round(clampNumber(body.correct, 0, total));
         const marker = `quiz_${storyId}`.slice(0, 140);
+        // A maths chapter test: first tries per kind of question (numeracy
+        // competencies), instead of the reading-comprehension counters.
+        const maths: Record<string, { right: number; total: number }> = {};
+        if (body.maths && typeof body.maths === "object") {
+          for (const kind of MATHS_TEST_KINDS) {
+            const r = body.maths[kind];
+            if (!r) continue;
+            const t = Math.round(clampNumber(r.total, 0, 10));
+            if (t > 0) maths[kind] = { total: t, right: Math.round(clampNumber(r.right, 0, t)) };
+          }
+        }
+        const isMaths = Object.keys(maths).length > 0;
         await db.runTransaction(async (tx) => {
           const snap = await tx.get(studentRef);
           if (!snap.exists) throw new Error("Student record not found.");
           const s = snap.data() || {};
           const already = ((s.dailyActivity?.[day] || []) as string[]).includes(marker);
+          const mathsUpdate: Record<string, number> = {};
+          if (!already)
+            for (const [kind, r] of Object.entries(maths)) {
+              mathsUpdate[`mathsTests.${kind}.right`] = (Number(s.mathsTests?.[kind]?.right) || 0) + r.right;
+              mathsUpdate[`mathsTests.${kind}.total`] = (Number(s.mathsTests?.[kind]?.total) || 0) + r.total;
+            }
           tx.update(studentRef, {
             stars: (s.stars || 0) + (already ? 0 : correct * 5 + 10),
             // Comprehension (src/data/competencies.ts): first try of each quiz a day.
-            ...(already ? {} : { quizCorrect: (s.quizCorrect || 0) + correct, quizTotal: (s.quizTotal || 0) + total }),
+            ...(already || isMaths ? {} : { quizCorrect: (s.quizCorrect || 0) + correct, quizTotal: (s.quizTotal || 0) + total }),
+            ...mathsUpdate,
             lastActiveDate: day,
             streakDays: nextStreak(s, day, now),
             [`dailyActivity.${day}`]: FieldValue.arrayUnion(marker),
@@ -416,6 +511,18 @@ router.post(
           blanksTotal: Math.round(clampNumber(body.blanksTotal, 0, 20)),
           questionsKnown: Math.round(clampNumber(body.questionsKnown, 0, 20)),
           questionsTotal: Math.round(clampNumber(body.questionsTotal, 0, 20)),
+          exercisesRight: Math.round(clampNumber(body.exercisesRight, 0, 60)),
+          exercisesTotal: Math.round(clampNumber(body.exercisesTotal, 0, 60)),
+          exerciseSections: Object.fromEntries(
+            Object.entries(body.exerciseSections && typeof body.exerciseSections === "object" ? body.exerciseSections : {})
+              .filter(([k, v]) => EXERCISE_SECTIONS.has(k) && Array.isArray(v))
+              .map(([k, v]: [string, any]) => {
+                const total = Math.round(clampNumber(v[1], 0, 20));
+                return [k, [Math.min(total, Math.round(clampNumber(v[0], 0, 20))), total]];
+              })
+          ),
+          writingDone: Math.round(clampNumber(body.writingDone, 0, 5)),
+          oralDone: Math.round(clampNumber(body.oralDone, 0, 5)),
           outcomes,
           reflection,
           needHelp: Boolean(body.needHelp),
@@ -442,6 +549,56 @@ router.post(
             });
           });
         }
+      } else if (type === "practice") {
+        const readingId = cleanString(body.readingId, 80);
+        if (!/^[A-Za-z0-9_-]+$/.test(readingId)) return res.status(400).json({ error: "readingId is required." });
+        const results: Record<string, { right: number; total: number }> = {};
+        for (const kind of PRACTICE_KIND_LIST) {
+          const r = body.results?.[kind];
+          if (!r) continue;
+          const total = Math.round(clampNumber(r.total, 0, 10));
+          if (!total) continue;
+          results[kind] = { right: Math.round(clampNumber(r.right, 0, total)), total };
+        }
+        const kinds = Object.keys(results);
+        if (!kinds.length) return res.status(400).json({ error: "results are required." });
+        const right = kinds.reduce((n, k) => n + results[k].right, 0);
+        const total = kinds.reduce((n, k) => n + results[k].total, 0);
+        // The latest try of each chapter, for the teacher.
+        await db.collection("practiceResponses").doc(`${id}_${readingId}`).set({
+          studentId: id,
+          studentName: cleanString(req.appUser.name, 80),
+          schoolId: req.appUser.schoolId || null,
+          gradeLevel: grade,
+          readingId,
+          chapterTitle: cleanString(body.chapterTitle, 160),
+          subject: cleanString(body.subject, 40),
+          results,
+          right,
+          total,
+          day,
+          updatedAt: now.toISOString(),
+        });
+        // Competency evidence and stars: the first try of a chapter each day.
+        const marker = `practice_${readingId}`.slice(0, 60);
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(studentRef);
+          if (!snap.exists) throw new Error("Student record not found.");
+          const s = snap.data() || {};
+          if (((s.dailyActivity?.[day] || []) as string[]).includes(marker)) return;
+          const update: Record<string, unknown> = {
+            stars: (s.stars || 0) + Math.min(right, 12),
+            lastActiveDate: day,
+            streakDays: nextStreak(s, day, now),
+            [`dailyActivity.${day}`]: FieldValue.arrayUnion(marker),
+            updatedAt: now.toISOString(),
+          };
+          for (const k of kinds) {
+            update[`practice.${k}.right`] = FieldValue.increment(results[k].right);
+            update[`practice.${k}.total`] = FieldValue.increment(results[k].total);
+          }
+          tx.update(studentRef, update);
+        });
       } else if (type === "position") {
         const key = String(body.key || "");
         if (!/^(story|lab)_[A-Za-z0-9_-]{1,80}$/.test(key)) return res.status(400).json({ error: "Bad position key." });

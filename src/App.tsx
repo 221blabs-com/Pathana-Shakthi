@@ -49,6 +49,10 @@ import {
   UnitWorkbookHost,
 } from './components/UnitWorkbookPanel';
 import { ExplainerHost } from './components/ExplainerPlayer';
+import { PracticeHost } from './components/PracticePanel';
+import { FlnCheckHost } from './components/FlnCheckPanel';
+import { MathsTestHost } from './components/MathsTestPanel';
+import { DetailsPage } from './components/Pages/DetailsPage';
 import {
   levelOfStudent,
   readerSettingsFor,
@@ -56,6 +60,7 @@ import {
 import { ReadingCertificateModal } from './components/ReadingCertificateModal';
 import { OfflineSyncModal } from './components/OfflineSyncModal';
 import { StudentProfileModal } from './components/StudentProfileModal';
+import { StudentProfilePage } from './components/Pages/StudentProfilePage';
 import { NetworkRetryToast } from './components/NetworkRetryToast';
 import { backendApi } from './services/backendApi';
 import {
@@ -177,8 +182,12 @@ export default function App() {
         path = '/admin';
       } else if (target === 'login') {
         path = '/login';
+      } else if (target === 'details') {
+        path = '/details';
       } else if (target === 'dictionary') {
         path = '/dictionary';
+      } else if (target === 'student_profile') {
+        path = '/profile';
       } else if (target === 'reader') {
         path = activeStory
           ? `/reader/${activeStory.id}`
@@ -212,6 +221,11 @@ export default function App() {
         return;
       }
 
+      if (path.startsWith('/details')) {
+        setCurrentRoute('details');
+        return;
+      }
+
       if (path.startsWith('/dictionary')) {
         setCurrentRoute('dictionary');
         return;
@@ -225,6 +239,11 @@ export default function App() {
         setEnglishUnitId(englishUnitById(id) ? id : null);
         setSelectedSubjectPage('English');
         setCurrentRoute('english_course');
+        return;
+      }
+
+      if (path.startsWith('/profile')) {
+        setCurrentRoute('student_profile');
         return;
       }
 
@@ -771,7 +790,7 @@ export default function App() {
       <main
         className={`flex-1 flex flex-col ${
           session &&
-          !['landing', 'login', 'reader'].includes(currentRoute)
+          !['landing', 'login', 'reader', 'details'].includes(currentRoute)
             ? 'pl-[76px]'
             : ''
         }`}
@@ -779,6 +798,8 @@ export default function App() {
         {currentRoute === 'landing' && (
           <LandingPage onNavigate={navigateTo} />
         )}
+
+        {currentRoute === 'details' && <DetailsPage onNavigate={navigateTo} />}
 
         {currentRoute === 'student_library' &&
           (selectedSubjectPage ? (
@@ -912,6 +933,18 @@ export default function App() {
               refreshStudentState();
             }}
             onNavigate={navigateTo}
+          />
+        )}
+
+        {currentRoute === 'student_profile' && (
+          <StudentProfilePage
+            student={currentStudent}
+            onBack={() => navigateTo('student_library')}
+            onOpenProfile={() => setShowProfileModal(true)}
+            onOpenVoiceSetup={() => handleOpenVoiceSetup()}
+            onOpenRewardChest={() => setShowRewardModal(true)}
+            onOpenCertificateModal={() => setShowCertificateModal(true)}
+            onRefreshStudent={refreshStudentState}
           />
         )}
 
@@ -1102,6 +1135,9 @@ export default function App() {
             : null
         }
       />
+      <PracticeHost student={session?.role === 'student' ? currentStudent : null} />
+      <FlnCheckHost student={session?.role === 'student' ? currentStudent : null} />
+      <MathsTestHost student={session?.role === 'student' ? currentStudent : null} />
 
       <UnitWorkbookHost
         studentId={

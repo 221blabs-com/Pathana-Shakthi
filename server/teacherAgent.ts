@@ -20,6 +20,9 @@ import { gradesForUser } from "./schoolRoutes";
 import { loadClassData, schoolScope, sendMessages, settingsId } from "./supportRoutes";
 import { supportFor } from "./classSupport";
 import { buildDayPlan, nextChapters } from "./dayPlan";
+import { classChapterFln, flnSummary, orfNorm, type FlnResult } from "../src/data/flnCheck";
+import { tlmById, tlmsFor } from "../src/data/tlmLibrary";
+import { HANDBOOK, handbookFind, handbookText } from "../src/data/teacherHandbook";
 import { buildClassReport, Period } from "./classReport";
 import { AGENT_SCHEMA, AgentTool, ProposedAction, runAgentLoop } from "./agentLoop";
 import { CLASSROOM_IDEAS, competenciesFor, competencyStatus, practiceFor, STATUS_INFO } from "../src/data/competencies";
@@ -151,13 +154,13 @@ async function resolveWork(ctx: Ctx, grade: string, raw: Record<string, any>) {
     const unit = findEnglishUnit(args.id || args.unit);
     return { kind: "english1", id: unit.id, title: `My English Book · Unit ${unit.number}: ${unit.title}` };
   }
-  if (kind === "reading" || kind === "workbook" || kind === "activities") {
+  if (kind === "reading" || kind === "workbook" || kind === "activities" || kind === "practice" || kind === "fln") {
     const snap = await snapshot(ctx, grade);
     const r = snap.readings.find((x) => x.id === String(args.id || ""));
     if (!r) throw new Error(`Chapter "${args.id}" is not published for ${grade} — use list_chapters.`);
     return { kind, id: r.id, title: r.chapterTitle };
   }
-  throw new Error('Work "kind" must be reading, workbook, activities, lab, english1 or dictionary.');
+  throw new Error('Work "kind" must be reading, workbook, activities, practice, fln, lab, english1 or dictionary.');
 }
 
 /** A My English Book unit by id, number or title. */
@@ -168,10 +171,10 @@ function findEnglishUnit(ref: unknown) {
   return unit;
 }
 
-const KIND_LABEL: Record<string, string> = { reading: "📘 Read", workbook: "📝 Workbook", activities: "🧩 Book activities", lab: "🎮 Learn & Play", english1: "📘 My English Book", dictionary: "🔤 Word practice" };
-const PRINT_KINDS = ["day_plan", "report", "competencies", "chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "english1_plan", "english1_worksheet", "english1_flashcards", "number_cards", "hundred_chart", "fact_cards", "clock", "alphabet"];
-const CHAPTER_PRINTS = ["chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers"];
-const SCREENS = ["today", "class_support", "class_levels", "class_report", "class_progress", "students", "books", "tlm", "learnplay"];
+const KIND_LABEL: Record<string, string> = { reading: "📘 Read", workbook: "📝 Workbook", activities: "🧩 Book activities", practice: "🎯 Practice", fln: "🧪 Reading check", lab: "🎮 Learn & Play", english1: "📘 My English Book", dictionary: "🔤 Word practice" };
+const PRINT_KINDS = ["day_plan", "report", "competencies", "chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers", "tlm_card", "english1_plan", "english1_worksheet", "english1_flashcards", "number_cards", "hundred_chart", "fact_cards", "clock", "alphabet"];
+const CHAPTER_PRINTS = ["chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers"];
+const SCREENS = ["today", "class_support", "class_fln", "class_levels", "class_report", "class_progress", "curriculum", "registers", "students", "books", "tlm", "handbook", "learnplay"];
 
 export const TEACHER_TOOLS: AgentTool<Ctx>[] = [
   {
@@ -290,6 +293,73 @@ export const TEACHER_TOOLS: AgentTool<Ctx>[] = [
     },
   },
   {
+    name: "handbook",
+    kind: "read",
+    description:
+      "handbook {topic?} — the Teacher Handbook: FLN goals and ORF norms (NIPUN Bharat, Tholimettu), SCERT period steps, the FLN check and how to mark it, multi-level teaching, the assessment year, support groups, TLM use, remedial ideas, the daily routine, the curriculum's aims. Without topic: the list of sections.",
+    activity: (a) => (a.topic ? `Looking up "${a.topic}" in the handbook` : "Opening the handbook"),
+    run: async (_ctx, a) => {
+      if (!a.topic) return { sections: HANDBOOK.map((s) => ({ id: s.id, title: s.title, summary: s.summary })) };
+      const found = handbookFind(String(a.topic)).slice(0, 2);
+      return found.length ? { sections: found.map((s) => handbookText(s)) } : { sections: [], note: "Nothing in the handbook on that; answer from what you know and say so." };
+    },
+  },
+  {
+    name: "tlm_library",
+    kind: "read",
+    description:
+      "tlm_library {grade, subject?: English|Telugu|Hindi|Maths|Science|Social, competency? (id), query? (e.g. a chapter title or topic)} — Teaching-Learning Materials that fit: what children learn, materials, how to make and use them, and the version for each reading level. Print one with print_material kind tlm_card.",
+    activity: (a) => `Looking for TLMs${a.query ? ` for "${a.query}"` : ""}`,
+    run: async (ctx, a) => {
+      const grade = checkGrade(ctx, a.grade);
+      return {
+        tlms: tlmsFor({ grade, subject: a.subject ? String(a.subject) : undefined, competency: a.competency ? String(a.competency) : undefined, query: a.query ? String(a.query) : undefined })
+          .slice(0, 5)
+          .map((t) => ({ id: t.id, name: t.name, learning: t.learning, materials: t.materials, use: t.use, levels: t.levels, check: t.check })),
+      };
+    },
+  },
+  {
+    name: "fln_results",
+    kind: "read",
+    description:
+      "fln_results {grade, readingId?} — chapter FLN checks (reading sentences, oral reading fluency in words correct per minute vs the government norm, comprehension, writing). Without readingId: every chapter's class summary; with it: each child's results, words missed, tries and what still needs the teacher's marks.",
+    activity: (a) => (a.readingId ? "Reading the chapter's FLN check results" : `Reading FLN checks for ${a.grade}`),
+    run: async (ctx, a) => {
+      const grade = checkGrade(ctx, a.grade);
+      const snap = await snapshot(ctx, grade);
+      const { db } = getFirebaseAdmin();
+      const school = schoolScope(ctx.req);
+      let q: Query = db.collection("flnChecks").where("gradeLevel", "==", grade);
+      if (school) q = q.where("schoolId", "==", school);
+      const readingId = String(a.readingId || a.id || "");
+      if (readingId) q = q.where("readingId", "==", readingId);
+      const ids = new Set(snap.children.map((c) => c.view.id));
+      const results = (await q.limit(3000).get()).docs.map((d) => d.data() as FlnResult & { studentId: string }).filter((r) => ids.has(r.studentId));
+      const norm = orfNorm(grade, "English");
+      if (!readingId) return { orfGoal: `${norm.target} wpm (${norm.source})`, chapters: classChapterFln(results) };
+      const byChild = new Map(results.map((r) => [r.studentId, r]));
+      return {
+        orfGoal: `${norm.target} wpm (${norm.source})`,
+        children: snap.children.map((c) => {
+          const r = byChild.get(c.view.id);
+          const s = flnSummary(r);
+          return {
+            name: first(c.view.name),
+            id: c.view.id,
+            done: !!r,
+            sentences: s.sentences,
+            wcpm: s.wcpm,
+            band: s.band,
+            missed: r?.orf?.missed?.slice(0, 8),
+            comprehension: s.comprehension ? `${s.comprehension.score}/${s.comprehension.max}${s.comprehension.unmarked ? ` (${s.comprehension.unmarked} to mark)` : ""}` : null,
+            writing: s.writing ? (s.writing.score !== null ? `${s.writing.score}/10` : "written, not marked") : null,
+          };
+        }),
+      };
+    },
+  },
+  {
     name: "class_report",
     kind: "read",
     description: "class_report {grade, period: day|week|month} — readings, accuracy vs before, workbooks, help answered, work given and follow-up, who needs attention, priorities.",
@@ -351,7 +421,7 @@ export const TEACHER_TOOLS: AgentTool<Ctx>[] = [
     name: "give_work",
     kind: "action",
     description:
-      "give_work {grade, students?: [ids or names], group?: need_help|beginner|developing|proficient|all|…, kind: reading|workbook|activities|lab|english1|dictionary, id (chapter id for reading/workbook/activities, lab id, Class 1 English unit id or number; not for dictionary), note?} — PROPOSE giving work; it appears on each child's home screen.",
+      "give_work {grade, students?: [ids or names], group?: need_help|beginner|developing|proficient|all|…, kind: reading|workbook|activities|practice|fln|lab|english1|dictionary (activities = the book's own exercises; practice = the chapter's FLN practice; fln = the chapter's FLN reading check), id (chapter id for reading/workbook/activities/practice/fln, lab id, Class 1 English unit id or number; not for dictionary), note?} — PROPOSE giving work; it appears on each child's home screen.",
     prepare: async (ctx, a) => {
       const grade = checkGrade(ctx, a.grade);
       const snap = await snapshot(ctx, grade);
@@ -409,7 +479,7 @@ export const TEACHER_TOOLS: AgentTool<Ctx>[] = [
   {
     name: "print_material",
     kind: "ui",
-    description: `print_material {grade, kind: ${PRINT_KINDS.join("|")}, readingId? (chapter kinds), unit? (english1_* kinds: id or number), level? (reading_cards), period? (report), language?: English|Telugu|Hindi (alphabet), op?: +|-|× (fact_cards), from?/to? (number_cards)} — a Print button for the teacher.`,
+    description: `print_material {grade, kind: ${PRINT_KINDS.join("|")}, readingId? (chapter kinds), unit? (english1_* kinds: id or number), level? (reading_cards), period? (report), language?: English|Telugu|Hindi (alphabet), op?: +|-|× (fact_cards), from?/to? (number_cards), id? (tlm_card: a TLM id from tlm_library)} — a Print button for the teacher.`,
     prepare: async (ctx, input) => {
       let a = input;
       const grade = checkGrade(ctx, a.grade);
@@ -428,6 +498,12 @@ export const TEACHER_TOOLS: AgentTool<Ctx>[] = [
         if (!r) throw new Error("readingId must be a published chapter of the class — use list_chapters.");
         a = { ...a, readingId: r.id };
         title = ` · ${r.chapterTitle}`;
+      }
+      if (kind === "tlm_card") {
+        const t = tlmById(String(a.id || a.tlmId || ""));
+        if (!t) throw new Error("id must be a TLM id from tlm_library.");
+        a = { ...a, id: t.id };
+        title = ` · ${t.name}`;
       }
       const args = { ...a, grade, kind };
       return { args, label: `🖨️ Print ${kind.replace(/_/g, " ")}${title} (${grade})` };
@@ -557,6 +633,31 @@ function sweep() {
   for (const [id, p] of pending) if (now - p.at > PENDING_MS) pending.delete(id);
 }
 
+/** Without the AI: what the class dashboard already knows, said in plain words (bold and bullets, like the agent's answers). */
+export function classSummaryAnswer(summary: {
+  grade: string;
+  children: Array<{ name: string; group?: string; openQuestion?: string | null; readings?: number; lastActive?: string; level?: string }>;
+  nextChapters?: Array<{ title?: string; chapterTitle?: string } | string>;
+  focus?: string[];
+}, day: string): string {
+  const first = (n: string) => String(n || "").split(" ")[0];
+  const kids = summary.children || [];
+  const needHelp = kids.filter((k) => k.group === "need_help");
+  const questions = kids.filter((k) => k.openQuestion);
+  const neverRead = kids.filter((k) => !k.readings);
+  const weekAgo = new Date(new Date(`${day}T00:00:00Z`).getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const away = kids.filter((k) => k.readings && (!k.lastActive || k.lastActive === "never" || k.lastActive < weekAgo));
+  const chapters = (summary.nextChapters || []).map((c) => (typeof c === "string" ? c : c.chapterTitle || c.title || "")).filter(Boolean);
+  const lines = [`**${summary.grade}** · ${kids.length} children`];
+  lines.push(`- **Need help:** ${needHelp.length ? needHelp.map((k) => first(k.name)).join(", ") : "nobody right now"}`);
+  if (questions.length) lines.push(`- **Questions waiting:** ${questions.map((k) => `${first(k.name)} (${k.openQuestion})`).join("; ")}`);
+  if (neverRead.length) lines.push(`- **Not read in the app yet:** ${neverRead.map((k) => first(k.name)).slice(0, 12).join(", ")}`);
+  if (away.length) lines.push(`- **Not practised this week:** ${away.map((k) => first(k.name)).slice(0, 12).join(", ")}`);
+  if (chapters.length) lines.push(`- **Next chapter to teach:** ${chapters.slice(0, 2).join(", ")}`);
+  if (summary.focus?.length) lines.push(`- **Focus skills:** ${summary.focus.join(", ")}`);
+  return lines.join("\n");
+}
+
 export function createTeacherAgentRouter(generate: Generate) {
   const router = Router();
   const staff = [requireFirebaseUser, requireRole(["faculty", "admin", "superadmin"])];
@@ -609,7 +710,21 @@ export function createTeacherAgentRouter(generate: Generate) {
       console.log(`[AGENT] ${req.appUser?.role} ${calls} model calls -> ${Date.now() - started}ms`);
     } catch (error: any) {
       console.error("Teacher agent error:", error?.message || error);
-      send({ type: "error", error: "Shakthi Mitra could not finish right now. Please try again in a minute." });
+      // No AI right now: answer with what the app already knows about the teacher's classes.
+      try {
+        const summaryTool = TEACHER_TOOLS.find((t) => t.name === "class_summary")!;
+        const parts: string[] = [];
+        for (const grade of grades.slice(0, 3)) parts.push(classSummaryAnswer((await summaryTool.run!(ctx, { grade })) as any, day));
+        send({
+          type: "answer",
+          answer: `I can't reach my AI helper right now, so here is what the app shows today:\n\n${parts.join("\n\n")}\n\nOpen **Today** or the class dashboard to give work, print sheets or reply to questions.`,
+          followUps: [],
+          source: "text",
+        });
+      } catch (fallbackError: any) {
+        console.error("Teacher agent fallback error:", fallbackError?.message || fallbackError);
+        send({ type: "error", error: "Shakthi Mitra could not finish right now. Please try again in a minute." });
+      }
     }
     res.end();
   });

@@ -7,6 +7,8 @@ import { gradeNumber, labChaptersFor, subjectsForGrade } from '../../data/learnP
 import { CLASS1_ENGLISH_UNITS } from '../../data/class1English';
 import { LEVEL_INFO } from '../../data/readingLevels';
 
+const EXERCISE_LABEL: Record<string, string> = { match: 'Match', rhymes: 'Rhymes', classify: 'Heads', grammar: 'Grammar', conventions: 'Capitals & full stops', jumbles: 'Jumbled words', problems: 'Try these' };
+
 // Teacher Handbook mapping on the class dashboard:
 // 🙋 Need Help / ✅ Go Ahead / ⭐ Very Good → a child → their question and
 // work in an overlay → the teacher's answer and/or work to do, sent to the
@@ -63,7 +65,7 @@ export const WorkPicker: React.FC<{ grade: string; value: WorkAssignment | null;
     setKind(k);
     if (!k) return onChange(null);
     if (k === 'dictionary') return onChange({ kind: 'dictionary', id: 'dictionary', title: 'Word practice' });
-    if ((k === 'reading' || k === 'workbook' || k === 'activities') && suggestReadingId) {
+    if ((k === 'reading' || k === 'workbook' || k === 'activities' || k === 'practice' || k === 'fln') && suggestReadingId) {
       const r = readings.find((x) => x.id === suggestReadingId);
       if (r) return onChange({ kind: k, id: r.id, title: r.chapterTitle });
     }
@@ -79,6 +81,8 @@ export const WorkPicker: React.FC<{ grade: string; value: WorkAssignment | null;
             ['reading', '📘 Read a chapter'],
             ['workbook', '📝 Chapter workbook'],
             ['activities', '🧩 Book activities'],
+            ['practice', '🎯 Chapter practice'],
+            ['fln', '🧪 Reading check'],
             ['lab', '🎮 Learn & Play'],
             ...(gradeNumber(grade) === 1 ? ([['english1', '📘 My English Book unit']] as const) : []),
             ['dictionary', '🔤 Word practice'],
@@ -96,7 +100,7 @@ export const WorkPicker: React.FC<{ grade: string; value: WorkAssignment | null;
           </button>
         ))}
       </div>
-      {(kind === 'reading' || kind === 'workbook' || kind === 'activities') && (
+      {(kind === 'reading' || kind === 'workbook' || kind === 'activities' || kind === 'practice' || kind === 'fln') && (
         <select
           className="work-item w-full rounded-xl border border-stone-200 bg-white px-2 py-2 text-xs"
           value={value?.kind === kind ? value.id : ''}
@@ -151,7 +155,7 @@ export const WorkPicker: React.FC<{ grade: string; value: WorkAssignment | null;
           ))}
         </select>
       )}
-      {(kind === 'reading' || kind === 'workbook' || kind === 'activities') && readings.length === 0 && (
+      {(kind === 'reading' || kind === 'workbook' || kind === 'activities' || kind === 'practice' || kind === 'fln') && readings.length === 0 && (
         <p className="text-[11px] text-stone-500">No chapters are published for {grade} yet.</p>
       )}
     </div>
@@ -272,6 +276,23 @@ const StudentHelpOverlay: React.FC<{ grade: string; student: SupportStudent; onC
                   <p className="font-black text-stone-900">{unit.reflection?.feeling ? { easy: '😀 easy', ok: '🙂 okay', hard: '😟 hard' }[unit.reflection.feeling] : '—'}</p>
                 </div>
               </div>
+              {(unit.exercisesTotal || unit.writingDone || unit.oralDone) ? (
+                <div className="mt-2 rounded-xl bg-stone-50 p-2 text-xs" id="help-unit-exercises">
+                  <p className="text-stone-500">Textbook exercises</p>
+                  <p className="font-black text-stone-900">
+                    {unit.exercisesTotal ? `${unit.exercisesRight || 0}/${unit.exercisesTotal} right first try` : ''}
+                    {unit.writingDone ? ` · ✍️ ${unit.writingDone} written in notebook (check it)` : ''}
+                    {unit.oralDone ? ` · 🗣️ ${unit.oralDone} said aloud` : ''}
+                  </p>
+                  {unit.exerciseSections && (
+                    <p className="mt-0.5 text-[11px] text-stone-600">
+                      {Object.entries(unit.exerciseSections)
+                        .map(([k, [r, t]]) => `${EXERCISE_LABEL[k] || k} ${r}/${t}`)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+              ) : null}
               {unit.reflection?.note && <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">✍️ “{unit.reflection.note}”</p>}
               {unit.teacherReply && (
                 <p className="mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-900">

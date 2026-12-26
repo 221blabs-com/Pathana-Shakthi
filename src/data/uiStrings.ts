@@ -79,6 +79,101 @@ const S = {
   watch: { English: 'Watch', Telugu: 'చూడు', Hindi: 'देखो' },
   workbook: { English: 'Workbook', Telugu: 'వర్క్‌బుక్', Hindi: 'कार्यपुस्तिका' },
   bookActivities: { English: 'Activities', Telugu: 'కృత్యాలు', Hindi: 'गतिविधियाँ' },
+  // Chapter practice (PracticePanel): one instruction per kind, said aloud.
+  practice: { English: 'Practice', Telugu: 'అభ్యాసం', Hindi: 'अभ्यास' },
+  mathsTest: { English: 'Test', Telugu: 'పరీక్ష', Hindi: 'टेस्ट' },
+  mathsQa: { English: 'Questions & answers', Telugu: 'ప్రశ్నలు – జవాబులు', Hindi: 'प्रश्न और उत्तर' },
+  mathsQaShort: { English: 'Q & A', Telugu: 'ప్రశ్నోత్తరాలు', Hindi: 'प्रश्नोत्तर' },
+  showAnswer: { English: 'Show the answer', Telugu: 'జవాబు చూపించు', Hindi: 'उत्तर दिखाओ' },
+  showAllAnswers: { English: 'Show all answers', Telugu: 'అన్ని జవాబులు చూపించు', Hindi: 'सारे उत्तर दिखाओ' },
+  howSolved: { English: 'How', Telugu: 'ఎలా', Hindi: 'कैसे' },
+  mathsTestIntro: {
+    English: 'Tap the right answer.',
+    Telugu: 'సరైన జవాబును నొక్కు.',
+    Hindi: 'सही उत्तर पर टैप करो।',
+  },
+  fromYourChapter: { English: 'From your chapter', Telugu: 'నీ పాఠం నుండి', Hindi: 'तुम्हारे पाठ से' },
+  takeTest: { English: 'Take the test', Telugu: 'పరీక్ష రాయి', Hindi: 'टेस्ट दो' },
+  practice_picture_word: {
+    English: 'Which word goes with the picture?',
+    Telugu: 'ఈ బొమ్మకు ఏ పదం సరిపోతుంది?',
+    Hindi: 'चित्र के साथ कौन-सा शब्द जाता है?',
+  },
+  practice_listen_choose: {
+    English: 'Listen. Tap the word you hear.',
+    Telugu: 'విను. నువ్వు విన్న పదాన్ని నొక్కు.',
+    Hindi: 'सुनो। जो शब्द सुना, उसे दबाओ।',
+  },
+  practice_first_sound: {
+    English: 'Listen. Which letter does it start with?',
+    Telugu: 'విను. ఇది ఏ అక్షరంతో మొదలవుతుంది?',
+    Hindi: 'सुनो। यह किस अक्षर से शुरू होता है?',
+  },
+  practice_missing_letter: { English: 'Which letter is missing?', Telugu: 'ఏ అక్షరం లేదు?', Hindi: 'कौन-सा अक्षर छूट गया है?' },
+  practice_word_order: {
+    English: 'Tap the words in the right order.',
+    Telugu: 'పదాలను సరైన క్రమంలో నొక్కు.',
+    Hindi: 'शब्दों को सही क्रम में दबाओ।',
+  },
+  practice_word_meaning: { English: 'What does this word mean?', Telugu: 'ఈ పదానికి అర్థం ఏమిటి?', Hindi: 'इस शब्द का क्या अर्थ है?' },
+  practiceRight: { English: 'Well done!', Telugu: 'భలే!', Hindi: 'शाबाश!' },
+  practiceTryAgain: { English: 'Try again.', Telugu: 'మళ్ళీ ప్రయత్నించు.', Hindi: 'फिर से कोशिश करो।' },
+  practiceShow: { English: 'This is the answer.', Telugu: 'ఇదే జవాబు.', Hindi: 'यह सही जवाब है।' },
+  practiceNext: { English: 'Next', Telugu: 'తర్వాత', Hindi: 'आगे' },
+  practiceDone: {
+    English: 'You got {n} right on the first try!',
+    Telugu: 'మొదటి ప్రయత్నంలోనే {n} సరిగ్గా చేశావు!',
+    Hindi: 'तुमने पहली बार में {n} सही किए!',
+  },
+  practiceNone: {
+    English: 'No practice for this chapter yet.',
+    Telugu: 'ఈ పాఠానికి ఇంకా అభ్యాసం లేదు.',
+    Hindi: 'इस पाठ के लिए अभी अभ्यास नहीं है।',
+  },
+  hearWord: { English: 'Hear the word', Telugu: 'పదం విను', Hindi: 'शब्द सुनो' },
+  // FLN check (src/data/flnCheck.ts, FlnCheckPanel.tsx).
+  fln: { English: 'Reading check', Telugu: 'చదువు పరీక్ష', Hindi: 'पढ़ाई जाँच' },
+  fln_sentences: { English: 'Read the sentences', Telugu: 'వాక్యాలు చదవండి', Hindi: 'वाक्य पढ़ो' },
+  fln_orf: { English: 'Read the story aloud', Telugu: 'కథను గట్టిగా చదవండి', Hindi: 'कहानी ज़ोर से पढ़ो' },
+  fln_questions: { English: 'Answer the questions', Telugu: 'ప్రశ్నలకు జవాబులు ఇవ్వండి', Hindi: 'प्रश्नों के उत्तर दो' },
+  fln_writing: { English: 'Look and write', Telugu: 'చూసి రాయండి', Hindi: 'देखो और लिखो' },
+  fln_tapMic: {
+    English: 'Tap the microphone and read aloud.',
+    Telugu: 'మైక్ నొక్కి గట్టిగా చదవండి.',
+    Hindi: 'माइक दबाओ और ज़ोर से पढ़ो।',
+  },
+  fln_orfIntro: {
+    English: 'Read this story aloud as well as you can. Tap the microphone to start.',
+    Telugu: 'ఈ కథను మీకు వచ్చినంత బాగా గట్టిగా చదవండి. మొదలు పెట్టడానికి మైక్ నొక్కండి.',
+    Hindi: 'यह कहानी जितना अच्छा हो सके ज़ोर से पढ़ो। शुरू करने के लिए माइक दबाओ।',
+  },
+  fln_orfResult: {
+    English: 'You read {n} words correctly in a minute.',
+    Telugu: 'మీరు ఒక నిమిషంలో {n} పదాలు సరిగ్గా చదివారు.',
+    Hindi: 'तुमने एक मिनट में {n} शब्द सही पढ़े।',
+  },
+  fln_answerAloud: {
+    English: 'Say your answer or type it.',
+    Telugu: 'మీ జవాబు చెప్పండి లేదా టైప్ చేయండి.',
+    Hindi: 'अपना उत्तर बोलो या लिखो।',
+  },
+  fln_writeOnPaper: {
+    English: 'Look at the picture. Write about it in your notebook and show your teacher.',
+    Telugu: 'బొమ్మను చూడండి. దాని గురించి మీ నోట్‌బుక్‌లో రాసి మీ టీచర్‌కు చూపించండి.',
+    Hindi: 'चित्र देखो। इसके बारे में अपनी कॉपी में लिखो और अपने शिक्षक को दिखाओ।',
+  },
+  fln_wroteIt: { English: 'I wrote it', Telugu: 'నేను రాశాను', Hindi: 'मैंने लिख लिया' },
+  fln_teacherMarks: {
+    English: 'Your teacher will read it.',
+    Telugu: 'మీ టీచర్ దీన్ని చదువుతారు.',
+    Hindi: 'तुम्हारे शिक्षक इसे पढ़ेंगे।',
+  },
+  fln_tryAgain: { English: 'Try again', Telugu: 'మళ్ళీ ప్రయత్నించండి', Hindi: 'फिर से कोशिश करो' },
+  fln_allDone: {
+    English: 'Well done! You finished the reading check.',
+    Telugu: 'భలే! మీరు చదువు పరీక్ష పూర్తి చేశారు.',
+    Hindi: 'शाबाश! तुमने पढ़ाई जाँच पूरी की।',
+  },
   back: { English: 'Back', Telugu: 'వెనక్కి', Hindi: 'वापस' },
   home: { English: 'Home', Telugu: 'హోమ్', Hindi: 'होम' },
   noBooks: {
@@ -149,7 +244,7 @@ const PUBLIC_PATTERNS: RegExp[] = PUBLIC_KEYS.flatMap((key) =>
       new RegExp(
         `^${escapeRe(UI_STRINGS[key][lang].trim())
           .replace(/\\\{n\\\}/g, '\\d{1,2}')
-          .replace(/\\\{name\\\}/g, "[\\p{L}\\p{M}' .-]{1,30}")}[.।]?$`,
+          .replace(/\\\{name\\\}/g, "[\\p{L}\\p{M}'.-]{1,20}")}[.।]?$`,
         'u'
       )
   )

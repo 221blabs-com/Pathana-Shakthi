@@ -18,7 +18,7 @@ import { buildClassReport, Period } from "./classReport";
 const router = Router();
 const staff = [requireFirebaseUser, requireRole(["faculty", "admin", "superadmin"]), rateLimit("class-support", 60, 60_000)];
 const MESSAGES = "teacherMessages";
-const ASSIGN_KINDS = ["reading", "workbook", "activities", "lab", "english1", "dictionary", "none"];
+const ASSIGN_KINDS = ["reading", "workbook", "activities", "practice", "fln", "lab", "english1", "dictionary", "none"];
 
 const clean = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
 export const schoolScope = (req: AuthenticatedRequest) => (req.appUser?.role === "superadmin" ? null : req.appUser?.schoolId || null);
@@ -30,7 +30,7 @@ export function cleanAssign(raw: any): { kind: string; id: string; title: string
   return { kind: String(raw.kind), id, title: clean(raw.title, 160) };
 }
 
-async function classStudents(req: AuthenticatedRequest, grade: string) {
+export async function classStudents(req: AuthenticatedRequest, grade: string) {
   const { db } = getFirebaseAdmin();
   const school = schoolScope(req);
   let q: Query = db.collection("students").where("grade", "==", grade);

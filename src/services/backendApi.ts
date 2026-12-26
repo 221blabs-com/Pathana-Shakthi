@@ -10,6 +10,9 @@ import {
 import { firebaseAuth } from './firebase';
 import { withOffline } from './offlineCache';
 import type { BookActivities } from '../data/bookActivities';
+import type { AssessmentEntry, AssessmentRound } from '../data/registers';
+import type { ChapterStats, LabStats, MapReading, PlanEntry, PlanUpdate } from '../data/curriculumMap';
+import type { FlnCheck, FlnResult, FlnSummary, OrfNorm, WRITING_RUBRIC } from '../data/flnCheck';
 import { addReadingImages, publishBookInSteps } from './textbookSteps';
 import type { ReadingLevel } from '../data/readingLevels';
 import type { UiLang } from '../data/uiStrings';
@@ -57,6 +60,8 @@ export interface ClassStudentRow {
   wordsPracticed: number;
   gamesCompleted: number;
   labProgress: Record<string, { stars: number; bestScore: number; total: number; plays: number; subject?: string }>;
+  /** Chapter practice, first tries per kind (src/data/practice.ts). */
+  practice?: Record<string, { right: number; total: number }>;
   struggledWords: { word: string; count: number }[];
   /** Level the reader uses, and the teacher's choice (null = automatic). */
   readingLevel?: ReadingLevel;
@@ -69,7 +74,7 @@ export interface ClassStudentRow {
 export type SupportStatus = 'need_help' | 'go_ahead' | 'very_good';
 
 export interface WorkAssignment {
-  kind: 'reading' | 'workbook' | 'activities' | 'lab' | 'english1' | 'dictionary';
+  kind: 'reading' | 'workbook' | 'activities' | 'practice' | 'fln' | 'lab' | 'english1' | 'dictionary';
   id: string;
   title: string;
 }
@@ -83,6 +88,11 @@ export interface UnitResponseSummary {
   blanksTotal?: number;
   questionsKnown?: number;
   questionsTotal?: number;
+  exercisesRight?: number;
+  exercisesTotal?: number;
+  exerciseSections?: Record<string, [number, number]>;
+  writingDone?: number;
+  oralDone?: number;
   outcomes?: number[];
   reflection?: { feeling?: string; note?: string };
   needHelp?: boolean;
@@ -207,6 +217,13 @@ export interface ClassOverview {
   insights: { tone: 'cheer' | 'think' | 'happy'; text: string }[];
 }
 
+export interface RegisterStudent {
+  id: string;
+  name: string;
+  rollNumber: string;
+  avatar: string;
+}
+
 export interface ClassStudentDetail {
   student: ClassStudentRow;
   sessions: {
@@ -221,6 +238,8 @@ export interface ClassStudentDetail {
     struggledWords: string[];
   }[];
   words: { word: string; language: string; accuracy: number; date: string }[];
+  /** Latest chapter practice tries (first tries right / items). */
+  practice?: { chapterTitle: string; right: number; total: number; results: Record<string, { right: number; total: number }>; day: string }[];
   accuracyTrend: { date: string; accuracy: number }[];
   averageAccuracy: number;
 }
@@ -255,6 +274,65 @@ export interface SchoolTeacher {
   books?: number;
   chapters?: number;
   lastPublishedAt?: string | null;
+}
+
+// GET /api/class/:grade/fln (server/flnRoutes.ts).
+export interface ClassFlnChapter {
+  readingId: string;
+  chapterTitle: string;
+  checked: number;
+  medianWcpm: number | null;
+  meetsNorm: number | null;
+  comprehension: number | null;
+  writingDone: number;
+  writingMarked: number;
+}
+
+export interface ClassFlnChild {
+  id: string;
+  name: string;
+  rollNumber: string;
+  avatar: string;
+  result: FlnResult | null;
+  summary: FlnSummary;
+}
+
+// GET /api/school/registers (server/schoolRegisters.ts, keep in sync by hand).
+export interface ClassRegisterRollup {
+  grade: string;
+  children: number;
+  attendance: { days: number; percent: number | null; below75: number; awayLast3: string[] };
+  fln: {
+    round: AssessmentRound | null;
+    assessed: number;
+    readingWordPlus: number;
+    readingParagraphPlus: number;
+    readingStory: number;
+    mathsAddSubPlus: number;
+    reading: Record<string, number>;
+    maths: Record<string, number>;
+    movedUp: number | null;
+    movedDown: number | null;
+    since: AssessmentRound | null;
+  };
+  curriculum: { total: number; taught: number; now: number; late: number; unplanned: number };
+}
+
+export interface SchoolRegisters {
+  school: { id: string; name: string };
+  month: string;
+  year: string;
+  classes: ClassRegisterRollup[];
+  totals: {
+    children: number;
+    attendancePercent: number | null;
+    assessed: number;
+    readingParagraphPlus: number;
+    mathsAddSubPlus: number;
+    taught: number;
+    chapters: number;
+  };
+  notes: string[];
 }
 
 export interface SchoolOverview {
@@ -319,9 +397,85 @@ export const backendApi = {
       apiFetch<ClassStudentDetail>(`/api/class/${encodeURIComponent(grade)}/students/${encodeURIComponent(id)}`),
   },
 
+  // FLN checks (server/flnRoutes.ts): the child's own results and parts, the teacher's view and marks.
+  fln: {
+    mine: () => apiFetch<{ results: Record<string, FlnResult> }>('/api/student/fln'),
+    save: (readingId: string, body: Record<string, unknown>) =>
+      apiFetch<{ success: boolean; result: FlnResult }>(`/api/student/fln/${encodeURIComponent(readingId)}`, { method: 'POST', body: JSON.stringify(body) }),
+    classChapters: (grade: string) =>
+      apiFetch<{ classSize: number; chapters: ClassFlnChapter[] }>(`/api/class/${encodeURIComponent(grade)}/fln`),
+    classChapter: (grade: string, readingId: string) =>
+      apiFetch<{ readingId: string; rubric: typeof WRITING_RUBRIC; children: ClassFlnChild[] }>(
+        `/api/class/${encodeURIComponent(grade)}/fln?readingId=${encodeURIComponent(readingId)}`
+      ),
+    mark: (
+      grade: string,
+      studentId: string,
+      readingId: string,
+      body: { answers?: Record<string, number | null>; writing?: { rubric: Record<string, number>; note?: string } }
+    ) =>
+      apiFetch<{ success: boolean; result: FlnResult; summary: FlnSummary }>(
+        `/api/class/${encodeURIComponent(grade)}/fln/${encodeURIComponent(studentId)}/${encodeURIComponent(readingId)}`,
+        { method: 'PATCH', body: JSON.stringify(body) }
+      ),
+  },
+
+  // The teacher's registers (server/registerRoutes.ts, src/data/registers.ts).
+  registers: {
+    attendance: (grade: string, day: string) =>
+      apiFetch<{
+        day: string;
+        students: RegisterStudent[];
+        record: { present: string[]; markedAt: string | null } | null;
+        suggested: string[];
+      }>(`/api/class/${encodeURIComponent(grade)}/attendance?day=${encodeURIComponent(day)}`),
+    saveAttendance: (grade: string, day: string, present: string[]) =>
+      apiFetch<{ success: boolean; present: number; absent: number }>(`/api/class/${encodeURIComponent(grade)}/attendance`, {
+        method: 'PUT',
+        body: JSON.stringify({ day, present }),
+      }),
+    attendanceMonth: (grade: string, month: string) =>
+      apiFetch<{ month: string; students: RegisterStudent[]; records: Record<string, string[]> }>(
+        `/api/class/${encodeURIComponent(grade)}/attendance/month?month=${encodeURIComponent(month)}`
+      ),
+    assessments: (grade: string, year?: string) =>
+      apiFetch<{
+        grade: string;
+        year: string;
+        students: RegisterStudent[];
+        suggested: Record<string, AssessmentEntry>;
+        rounds: Record<AssessmentRound, { entries: Record<string, AssessmentEntry>; language: string; savedAt: string | null } | null>;
+      }>(`/api/class/${encodeURIComponent(grade)}/assessments${year ? `?year=${encodeURIComponent(year)}` : ''}`),
+    saveAssessment: (grade: string, round: AssessmentRound, year: string, language: string, entries: Record<string, AssessmentEntry>) =>
+      apiFetch<{ success: boolean; saved: number }>(`/api/class/${encodeURIComponent(grade)}/assessments/${round}`, {
+        method: 'PUT',
+        body: JSON.stringify({ year, language, entries }),
+      }),
+  },
+
+  // The class's curriculum map and year plan (server/curriculumRoutes.ts, src/data/curriculumMap.ts).
+  curriculumMap: {
+    get: (grade: string, year?: string) =>
+      apiFetch<{
+        grade: string;
+        year: string;
+        classSize: number;
+        readings: (MapReading & { language: string })[];
+        stats: Record<string, ChapterStats>;
+        labStats: Record<string, LabStats>;
+        plan: Record<string, PlanEntry>;
+        fln?: Record<string, ClassFlnChapter>;
+      }>(`/api/class/${encodeURIComponent(grade)}/curriculum${year ? `?year=${encodeURIComponent(year)}` : ''}`),
+    savePlan: (grade: string, year: string, entries: Record<string, PlanUpdate>) =>
+      apiFetch<{ success: boolean; changed: number }>(`/api/class/${encodeURIComponent(grade)}/curriculum/plan`, {
+        method: 'PUT',
+        body: JSON.stringify({ year, entries }),
+      }),
+  },
+
   // The teacher's support loop: Need Help / Go Ahead / Very Good, answers and work.
   support: {
-    board: (grade: string) => apiFetch<SupportBoard>(`/api/class/${encodeURIComponent(grade)}/support`),
+    board:(grade: string) => apiFetch<SupportBoard>(`/api/class/${encodeURIComponent(grade)}/support`),
     reply: (grade: string, studentId: string, body: { text: string; readingId?: string; chapterTitle?: string; assign?: WorkAssignment | null }) =>
       apiFetch<{ ok: boolean }>(`/api/class/${encodeURIComponent(grade)}/support/${encodeURIComponent(studentId)}/reply`, {
         method: 'POST',
@@ -357,7 +511,10 @@ export const backendApi = {
     apiFetch<ClassPlan>(`/api/class/${encodeURIComponent(grade)}/plan`, { method: 'POST', body: JSON.stringify({ refresh }) }),
   school: {
     overview: () => apiFetch<SchoolOverview>('/api/school/overview'),
+    registers: (month: string) => apiFetch<SchoolRegisters>(`/api/school/registers?month=${encodeURIComponent(month)}`),
     myClasses: () => apiFetch<{ grades: string[] }>('/api/school/my-classes'),
+    signInCode: () => apiFetch<{ code: string; schoolName: string }>('/api/school/sign-in-code'),
+    resetSignInCode: () => apiFetch<{ code: string; schoolName: string }>('/api/school/sign-in-code/reset', { method: 'POST', body: '{}' }),
     roster: (grade: string) =>
       apiFetch<{ grade: string; students: RosterStudent[]; nextRoll: string }>(`/api/school/students?grade=${encodeURIComponent(grade)}`),
     addStudent: (input: { grade: string; name: string; rollNumber: string; avatar: string }) =>
@@ -414,6 +571,10 @@ export const backendApi = {
       withOffline(`images/${id}`, () =>
         apiFetch<{ success: boolean; images: PublishedReadingImage[] }>('/api/readings/' + encodeURIComponent(id) + '/images')
       ),
+
+    // The chapter's FLN check (src/data/flnCheck.ts; pending: AI questions are being made).
+    flnCheck: (id: string) =>
+      apiFetch<{ check: FlnCheck; norm: OrfNorm; pending: boolean }>('/api/readings/' + encodeURIComponent(id) + '/fln-check'),
 
     // The chapter's animated explainer (pending: a better AI version is being made).
     // bulk: a whole-book download, which must not start an AI request per chapter.
