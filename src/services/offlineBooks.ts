@@ -38,18 +38,20 @@ export const offlineBooks = {
     let bytes = 0;
     let done = 0;
     for (const id of chapterIds) {
-      const [reading, images, workbook, explainer, activities] = await Promise.all([
+      const [reading, images, workbook, explainer, activities, kit] = await Promise.all([
         backendApi.readings.get(id),
         backendApi.readings.images(id).catch(() => ({ success: true, images: [] })),
         backendApi.readings.workbook(id, true).catch(() => null),
         backendApi.readings.explainer(id, true).catch(() => null),
         backendApi.readings.activities(id, true).catch(() => null),
+        backendApi.readings.teachingKit(id, true).catch(() => null),
       ]);
       bytes += await putOffline(`reading/${id}`, reading);
       bytes += await putOffline(`images/${id}`, images);
       if (workbook) bytes += await putOffline(`workbook/${id}`, workbook);
       if (explainer) bytes += await putOffline(`explainer/${id}`, { ...explainer, pending: false });
       if (activities) bytes += await putOffline(`activities/${id}`, { ...activities, pending: false });
+      if (kit) bytes += await putOffline(`teaching-kit/${id}`, { ...kit, pending: false });
       onProgress?.(++done, chapterIds.length);
     }
     const saved = { title, chapterIds, savedAt: new Date().toISOString(), bytes };
@@ -60,7 +62,7 @@ export const offlineBooks = {
   async remove(bookKey: string) {
     const all = readList();
     const book = all[bookKey];
-    if (book) await deleteOffline(book.chapterIds.flatMap((id) => [`reading/${id}`, `images/${id}`, `workbook/${id}`, `explainer/${id}`]));
+    if (book) await deleteOffline(book.chapterIds.flatMap((id) => [`reading/${id}`, `images/${id}`, `workbook/${id}`, `explainer/${id}`, `activities/${id}`, `teaching-kit/${id}`]));
     delete all[bookKey];
     writeList(all);
   },

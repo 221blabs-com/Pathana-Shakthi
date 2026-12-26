@@ -1275,7 +1275,7 @@ export const StudentLibraryPage: React.FC<
                       "
                     />
 
-                    Offline Download Pack
+                    Saved for offline
 
                   </button>
 
@@ -1299,7 +1299,7 @@ export const StudentLibraryPage: React.FC<
                       "
                     />
 
-                    Your stories work offline
+                    Save a book to read it offline
 
                   </div>
 

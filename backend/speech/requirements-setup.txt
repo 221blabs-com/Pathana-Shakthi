@@ -1,0 +1,4 @@
+# Only for download_models.py (converting the Telugu and Hindi models).
+# CPU-only torch first: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch
+transformers<5

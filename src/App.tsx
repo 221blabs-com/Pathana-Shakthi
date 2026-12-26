@@ -1104,9 +1104,7 @@ export default function App() {
 
       {showOfflineModal && (
         <OfflineSyncModal
-          isOpen={showOfflineModal}
           onClose={() => setShowOfflineModal(false)}
-          stories={stories}
           onSyncComplete={refreshStudentState}
         />
       )}

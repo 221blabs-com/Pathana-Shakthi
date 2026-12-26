@@ -203,6 +203,12 @@ export const progressSync = {
     void this.flush().then(() => this.flush());
   },
 
+  /** How much of the signed-in child's work has not reached the server yet. */
+  pendingCount(): number {
+    const me = signedInStudentId() || offlineStorage.getCurrentStudentId();
+    return readQueue().filter((q) => q.studentId === me).length;
+  },
+
   flush(): Promise<void> {
     if (flushing) return flushing;
     flushing = (async () => {

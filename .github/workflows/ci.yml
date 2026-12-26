@@ -30,3 +30,4 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -r backend/ocr/requirements.txt
           npm run test:ocr
+          npm run test:speech

@@ -12,7 +12,9 @@ function appAssetsList(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const files = Object.keys(bundle)
-        .filter((f) => f.startsWith('assets/') && /\.(js|css|wasm)$/.test(f))
+        // Fonts: the everyday weights of each script, so a page first opened
+        // offline still draws Telugu and Hindi properly.
+        .filter((f) => f.startsWith('assets/') && (/\.(js|css|wasm)$/.test(f) || /-(latin|telugu|devanagari)-(400|700)-normal-.*\.woff2$/.test(f)))
         .map((f) => f.slice('assets/'.length));
       this.emitFile({type: 'asset', fileName: 'app-assets.json', source: JSON.stringify(files)});
     },

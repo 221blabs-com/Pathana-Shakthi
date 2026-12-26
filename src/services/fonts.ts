@@ -1,0 +1,23 @@
+// The app's fonts, shipped with it so Telugu and Hindi draw correctly with no internet.
+import '@fontsource/lexend/300.css';
+import '@fontsource/lexend/400.css';
+import '@fontsource/lexend/500.css';
+import '@fontsource/lexend/600.css';
+import '@fontsource/lexend/700.css';
+import '@fontsource/lexend/800.css';
+import '@fontsource/lexend/900.css';
+import '@fontsource/noto-sans-telugu/400.css';
+import '@fontsource/noto-sans-telugu/600.css';
+import '@fontsource/noto-sans-telugu/700.css';
+import '@fontsource/noto-sans-telugu/800.css';
+import '@fontsource/noto-sans-telugu/900.css';
+import '@fontsource/noto-sans-devanagari/400.css';
+import '@fontsource/noto-sans-devanagari/600.css';
+import '@fontsource/noto-sans-devanagari/700.css';
+import '@fontsource/noto-sans-devanagari/800.css';
+import '@fontsource/noto-sans-devanagari/900.css';
+import '@fontsource/plus-jakarta-sans/400.css';
+import '@fontsource/plus-jakarta-sans/500.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
+import '@fontsource/plus-jakarta-sans/800.css';

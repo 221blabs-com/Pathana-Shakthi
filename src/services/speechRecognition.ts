@@ -286,11 +286,16 @@ export class SpeechRecognitionService {
 
   private async transcribeBlob(blob: Blob): Promise<{ transcript: string; languageProbability: number | null }> {
     const audioBase64 = await this.blobToBase64(blob);
-    const response = await fetch('/api/speech/transcribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-      body: JSON.stringify({ audioBase64, mimeType: 'audio/webm', language: this.language }),
-    });
+    let response: Response;
+    try {
+      response = await fetch('/api/speech/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
+        body: JSON.stringify({ audioBase64, mimeType: 'audio/webm', language: this.language }),
+      });
+    } catch {
+      throw new Error("There's no internet, so I can't listen right now. Read this page aloud yourself, then tap Next.");
+    }
 
     // Guard against a non-JSON response (404/500 HTML page, proxy hiccup)
     // before calling response.json().

@@ -1307,6 +1307,18 @@ a Telugu story, Hindi quiz — stays in its own language and script.
   are cached for a year, `index.html` is `no-cache`. The 1254px mascot PNG (896 KB) is
   `shakthi-face-512.png` (186 KB) where it is shown large.
 
+## Offline (docs/OFFLINE.md)
+
+- `OFFLINE_MODE=true` (`server/offlineMode.ts`) forces OCR, text AI and speech to this computer and drops cloud AI keys.
+  Firebase Auth/Firestore are still cloud.
+- `backend/speech` (FastAPI, port 8002): faster-whisper listening (Telugu/Hindi fine-tunes) and Piper voices; models
+  from `download_models.py`; `npm run test:speech`. `server/localSpeech.ts` is its client. `SPEECH_PROVIDER=local` uses
+  only it; in `auto`, a set `SPEECH_SERVICE_URL` is the last fallback.
+- The Hindi Piper voice's licence is unchecked: opt-in only (`--include-hindi-voice`).
+- Fonts ship with the app (`src/services/fonts.ts`, fontsource); don't add Google Fonts links to app pages.
+- Devices: saved books (`offlineBooks`, `offlineCache`), queued progress (`progressSync`), and the dialog
+  `OfflineSyncModal` shows both.
+
 ## Voice (Sarvam AI)
 
 TTS is Sarvam Bulbul v3, STT is Sarvam Saaras v4 — `SARVAM_API_KEY` in `.env`

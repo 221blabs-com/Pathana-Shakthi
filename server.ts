@@ -83,16 +83,22 @@ import {
   almostNoTextMessage,
   ocrLanguagesUsed,
 } from "./server/geminiAi";
+import { localSynthesize, localTranscribe, speechServiceUrl } from "./server/localSpeech";
+import { applyOfflineMode } from "./server/offlineMode";
 
 // SPEECH_PROVIDER: "auto" (default) = Sarvam first, Gemini when Sarvam fails
 // (no credits, outage, missing key) — for transcription; the narration voice
 // stays Sarvam's unless no Sarvam key is set. "sarvam" = never Gemini;
-// "gemini" = skip Sarvam.
-function speechProviderMode(): "auto" | "sarvam" | "gemini" {
+// "gemini" = skip Sarvam; "local" = backend/speech only, no outside service.
+// In "auto", a set SPEECH_SERVICE_URL is the last fallback.
+function speechProviderMode(): "auto" | "sarvam" | "gemini" | "local" {
   const value = String(process.env.SPEECH_PROVIDER || "").trim().toLowerCase();
-  return value === "sarvam" || value === "gemini" ? value : "auto";
+  return value === "sarvam" || value === "gemini" || value === "local" ? value : "auto";
 }
 dotenv.config();
+if (applyOfflineMode()) {
+  console.log("[OFFLINE] OCR, text AI and speech run on this computer only.");
+}
 // A misconfigured or unreachable Google credential (e.g. Firestore's gRPC
 // client failing to resolve Application Default Credentials) can throw
 // inside firebase-admin's/google-gax's internal machinery as an unhandled
@@ -4243,7 +4249,32 @@ app.post(
       const cached = ttsCacheGet(cacheKey);
       if (cached) return res.json({ ...cached, style, cached: true });
 
+      // Narration on this computer: the only voice when SPEECH_PROVIDER=local,
+      // and the last fallback when a speech service is configured.
+      const speakLocally = async () => {
+        const local = await localSynthesize(text.slice(0, 2500), languageCode, speaker, paceValue);
+        return {
+          success: true,
+          audioBase64: local.audioBase64,
+          mimeType: "audio/wav",
+          sampleRate: 22050,
+          voiceName,
+          speaker,
+          language,
+          languageCode,
+          style,
+          provider: local.voice,
+        };
+      };
       const synthesize = async () => {
+        if (speechMode === "local") {
+          try {
+            return await speakLocally();
+          } catch (error: any) {
+            logVoiceOutage(error.message);
+            throw Object.assign(new Error("No voice is available right now."), { status: 502 });
+          }
+        }
         let audioBase64 = "";
         let provider = "sarvam";
         let sarvamError = "";
@@ -4321,12 +4352,26 @@ app.post(
           // the browser says the word with the device voice, once.
           const geminiVoiceAllowed = speechMode === "gemini" || (speechMode === "auto" && !sarvamKeys.size);
           if (!geminiVoiceAllowed || !isGeminiConfigured() || prefetch === true) {
+            if (speechServiceUrl() && prefetch !== true) {
+              try {
+                return await speakLocally();
+              } catch (error: any) {
+                logVoiceOutage(error.message);
+              }
+            }
             throw Object.assign(new Error(sarvamError || "Speech synthesis is not configured."), { status: 502 });
           }
           let gemini: Awaited<ReturnType<typeof synthesizeSpeechWithGemini>>;
           try {
             gemini = await synthesizeSpeechWithGemini(text.slice(0, 2500), speaker);
           } catch (geminiError: any) {
+            if (speechServiceUrl()) {
+              try {
+                return await speakLocally();
+              } catch (error: any) {
+                logVoiceOutage(error.message);
+              }
+            }
             const message = String(geminiError?.message || geminiError);
             logVoiceOutage(`${sarvamError || "Sarvam not used"}; Gemini: ${/quota|429|RESOURCE_EXHAUSTED/i.test(message) ? "quota reached" : message}`);
             throw Object.assign(new Error("No cloud voice is available right now."), { status: 502 });
@@ -4418,6 +4463,31 @@ app.post(
       const buffer = Buffer.from(audioBase64, "base64");
       const sizeKb = Math.round(buffer.length / 1024);
 
+      // Listening on this computer: the only way when SPEECH_PROVIDER=local,
+      // and the last fallback when a speech service is configured.
+      const listenLocally = async (): Promise<boolean> => {
+        if (speechMode !== "local" && !speechServiceUrl()) return false;
+        try {
+          const startedAt = Date.now();
+          const transcript = await localTranscribe(audioBase64, languageCode);
+          console.log(`[STT] local ${languageCode} ${sizeKb}KB -> ${transcript.length} transcript chars, ${Date.now() - startedAt}ms`);
+          res.json({ success: true, transcript, languageCode, languageProbability: null, provider: "local" });
+          return true;
+        } catch (error: any) {
+          console.warn(`[STT] ${error.message}`);
+          return false;
+        }
+      };
+      const cannotListen = () =>
+        res.status(502).json({
+          success: false,
+          error: "We couldn't listen to your reading just now. Please try again in a moment.",
+        });
+      if (speechMode === "local") {
+        if (!(await listenLocally())) cannotListen();
+        return;
+      }
+
       let sarvamError = "";
       const accountBlocked = sarvamKeys.blockedReason();
       if (speechMode !== "gemini" && sarvamKeys.size && accountBlocked) {
@@ -4475,6 +4545,7 @@ app.post(
       }
 
       if (speechMode === "sarvam" || !isGeminiConfigured()) {
+        if (await listenLocally()) return;
         return res.status(502).json({
           success: false,
           error: sarvamError || "Speech recognition is not configured.",
@@ -4491,12 +4562,10 @@ app.post(
         );
       } catch (geminiError: any) {
         console.warn(
-          `[STT] No speech service could listen (${sarvamError || "Sarvam not used"}; Gemini: ${String(geminiError?.message || geminiError).slice(0, 120)})`
+          `[STT] No cloud service could listen (${sarvamError || "Sarvam not used"}; Gemini: ${String(geminiError?.message || geminiError).slice(0, 120)})`
         );
-        return res.status(502).json({
-          success: false,
-          error: "We couldn't listen to your reading just now. Please try again in a moment.",
-        });
+        if (await listenLocally()) return;
+        return cannotListen();
       }
       console.log(
         `[STT] ${gemini.model} ${languageCode} ${sizeKb}KB -> ${gemini.transcript.length} transcript chars, ${Date.now() - startedAt}ms` +
@@ -4636,7 +4705,7 @@ async function startServer() {
         "========================================"
       );
       console.log("");
-      if (speechProviderMode() !== "gemini") void probeSarvamKeys();
+      if (!["gemini", "local"].includes(speechProviderMode())) void probeSarvamKeys();
       if (process.env.RENDER_GIT_COMMIT || process.env.RUN_SYSTEM_CHECK === "1") {
         void ensureSarvamDictionaries()
           .then(() => runSystemCheckOncePerDeploy())

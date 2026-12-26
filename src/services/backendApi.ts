@@ -589,9 +589,9 @@ export const backendApi = {
       ),
 
     // The chapter as a slide deck and flashcards (src/data/teachingKit.ts).
-    teachingKit: (id: string) =>
+    teachingKit: (id: string, bulk = false) =>
       withOffline(`teaching-kit/${id}`, () =>
-        apiFetch<{ success: boolean; kit: TeachingKit; pending: boolean }>('/api/readings/' + encodeURIComponent(id) + '/teaching-kit')
+        apiFetch<{ success: boolean; kit: TeachingKit; pending: boolean }>('/api/readings/' + encodeURIComponent(id) + '/teaching-kit' + (bulk ? '?ai=0' : ''))
       ),
 
     // The chapter's own exercises as interactive activities (src/data/bookActivities.ts).

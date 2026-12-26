@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 does not work with PyAV 17.
+av<17
+# piper-tts is GPL-3.0; it runs here as its own service, apart from the web app.
+piper-tts==1.9.2
+huggingface_hub

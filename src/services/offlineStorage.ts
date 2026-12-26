@@ -229,52 +229,6 @@ class OfflineStorageManager {
     return isDownloaded;
   }
 
-  public downloadAllOfflinePack(grade?: string, lang?: string): number {
-    const stories = this.getStories();
-    let count = 0;
-    const updated = stories.map((s) => {
-      const matchGrade = !grade || s.gradeLevel === grade;
-      const matchLang = !lang || s.language === lang;
-      if (matchGrade && matchLang) {
-        count++;
-        return { ...s, isDownloadedOffline: true };
-      }
-      return s;
-    });
-    this.saveStories(updated);
-    return count;
-  }
-
-  /**
-   * Safe fetch & download with graceful Network Error Toast and Retry action
-   */
-  public async fetchAndDownloadOfflinePack(
-    grade?: string,
-    lang?: string,
-    simulateFail = false
-  ): Promise<{ success: boolean; count: number }> {
-    const packName = lang ? `${lang} Story Pack` : 'All Multilingual Story Packs';
-
-    // Check online status or simulated failure
-    if (!this.isOnline() || simulateFail) {
-      // Surface graceful retry toast
-      networkSyncToastService.notifyFetchError({
-        packName,
-        customMessage: `Connection lost while downloading ${packName}. Tap Retry below to re-attempt fetch.`,
-        onRetry: async () => {
-          // Re-attempt download
-          const res = await this.fetchAndDownloadOfflinePack(grade, lang, false);
-          return res.success;
-        },
-      });
-      return { success: false, count: 0 };
-    }
-
-    // Perform successful download
-    const count = this.downloadAllOfflinePack(grade, lang);
-    return { success: true, count };
-  }
-
   // --- STUDENTS ---
   public getStudents(): Student[] {
     if (typeof window === 'undefined') return [];
@@ -653,36 +607,6 @@ class OfflineStorageManager {
       });
       return { success: false, syncedCount: 0, timestamp: new Date().toLocaleTimeString() };
     }
-  }
-
-  /**
-   * Directly simulate a network error while syncing reading logs to demonstrate the Retry Toast
-   */
-  public triggerSimulatedSyncError(): void {
-    const queue = this.getOfflineQueue();
-    const count = queue.length > 0 ? queue.length : 2;
-    networkSyncToastService.notifySyncError({
-      pendingCount: count,
-      customMessage: `Network timeout while transmitting ${count} reading logs to classroom server. Your speech evaluations and stars are preserved offline.`,
-      onRetry: async () => {
-        const res = await this.processSyncQueue(true);
-        return res.success;
-      },
-    });
-  }
-
-  /**
-   * Directly simulate a network error while fetching offline story packs
-   */
-  public triggerSimulatedFetchError(packName = 'Telugu Story Pack (తెలుగు)'): void {
-    networkSyncToastService.notifyFetchError({
-      packName,
-      customMessage: `Connection lost while downloading ${packName}. Tap Retry to resume offline download.`,
-      onRetry: async () => {
-        const res = await this.fetchAndDownloadOfflinePack(undefined, 'Telugu', false);
-        return res.success;
-      },
-    });
   }
 
   public getLastSyncTime(): string {
