@@ -75,7 +75,8 @@ relying on it**; expect lower accuracy than these figures.
 | English listening | about 2 s | high |
 | Narration | under 1 s | |
 
-The local text AI is much slower than the cloud on a CPU and writes plainer questions; a textbook can take
+The local text AI is much slower than the cloud on a CPU and its questions are weaker: in one test a marked
+answer was wrong and two questions repeated, so **a teacher should read them before children do**. A textbook can take
 many minutes per chapter. Where it is too slow, the app falls back to text made from the chapter itself.
 
 ### Licences of the models
