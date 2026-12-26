@@ -13,7 +13,7 @@ import { openBookActivities } from './BookActivitiesPanel';
 // The small buttons beside a chapter in a book's chapter list (subject page).
 // Which ones a chapter gets comes from chapterPlan (src/data/chapterActions.ts):
 // maths chapters get Watch · Q&A · Workbook, the rest Watch · Practice ·
-// Reading check · Workbook. Stacked on phones so the title keeps its room.
+// Reading check · Workbook. On phones they sit in a row under the title.
 
 export interface ChapterRef {
   id: string;
@@ -51,14 +51,14 @@ export const ChapterActionButtons: React.FC<{ chapter: ChapterRef; studentId: st
     return STYLE[a].icon;
   };
   return (
-    <div className="grid w-[5.5rem] shrink-0 grid-cols-2 border-l border-stone-100 sm:flex sm:w-auto sm:border-l-0">
+    <div className="flex shrink-0 border-t border-stone-100 sm:border-t-0">
       {actions.map((a, i) => (
         <button
           key={a}
           type="button"
           disabled={locked}
-          className={`${STYLE[a].className} flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-black disabled:opacity-40 sm:w-16 sm:border-l sm:border-stone-100 ${
-            i > 1 ? 'border-t border-stone-100 sm:border-t-0' : ''
+          className={`${STYLE[a].className} flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-black disabled:opacity-40 sm:w-16 sm:flex-none sm:border-l sm:border-stone-100 ${
+            i > 0 ? 'border-l border-stone-100' : ''
           }`}
           aria-label={`${STYLE[a].aria}: ${chapter.chapterTitle}`}
           onClick={() => {

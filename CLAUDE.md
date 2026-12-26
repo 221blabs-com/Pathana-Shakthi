@@ -1519,3 +1519,25 @@ the class dashboard shows everything in `readingSessions`/`wordPractice`.
 - `src/types.ts`'s `SarvamNeuralVoiceId` union lists far more voice names than `server.ts`'s
   actual speaker map supports — the type is permissive (`| (string & {})`), so this doesn't
   break anything, but a name accepted by the type isn't guaranteed to be a real voice.
+
+## Sign-in PINs, passwords, slide decks and flashcards (Dec)
+
+- **Child PINs** (`server/studentPin.ts`, unit tested): optional per child; `students.pinHash`
+  (salted scrypt), five wrong tries lock that child for 5 minutes (`pinFails`,
+  `pinLockedUntil`, counted in a transaction). The roster returns `hasPin`; `student-login`
+  answers `code: pin_required|pin_wrong|pin_locked`. Staff set them per child (`PATCH
+  /api/school/students/:id {pin:"new"|"remove"}`) or per class (`POST /api/school/students/pins`);
+  a PIN is shown only when made.
+- **Staff passwords:** forgot password uses Firebase's reset mail; `POST /api/auth/change-password`
+  needs a sign-in from the last 5 minutes. New and reset teacher accounts carry
+  `users.mustChangePassword`, which opens the change dialog until done. The headmaster types
+  their email (it was fixed to one school's address).
+- **Teaching kit** (`src/data/teachingKit.ts`, unit tested; `GET /api/readings/:id/teaching-kit`):
+  slides and flashcards from a published chapter; a teacher's first open also starts one AI pass
+  (stored as `teachingKit`), students never start it. UI: `TeachingKitPanel.tsx` (present,
+  PowerPoint via `pptxgenjs`, print), 🃏 beside each chapter, TLM "Slide deck"/"Flashcards".
+  `image-size` is overridden to a fixed version (pptxgenjs pulls a vulnerable one).
+- **End-to-end tests locally:** Firebase emulators (`npx firebase emulators:start --only
+  auth,firestore --project demo-ps`), build with all `VITE_FIREBASE_*` set to dummy values plus
+  `VITE_FIREBASE_AUTH_EMULATOR_HOST`, run `dist/server.cjs` with `FIREBASE_PROJECT_ID`,
+  `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.

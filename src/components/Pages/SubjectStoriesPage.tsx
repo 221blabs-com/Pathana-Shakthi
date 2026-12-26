@@ -686,7 +686,7 @@ export const SubjectStoriesPage: React.FC<
                                       {chapter.part}
                                     </li>
                                   )}
-                                  <li className={`flex items-stretch ${isNext ? 'bg-emerald-50/70' : ''}`}>
+                                  <li className={`flex flex-col items-stretch sm:flex-row ${isNext ? 'bg-emerald-50/70' : ''}`}>
                                     <button
                                       type="button"
                                       id={`reading-chapter-${chapter.id}`}
