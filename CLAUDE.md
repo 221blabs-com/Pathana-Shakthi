@@ -1541,3 +1541,9 @@ the class dashboard shows everything in `readingSessions`/`wordPractice`.
   auth,firestore --project demo-ps`), build with all `VITE_FIREBASE_*` set to dummy values plus
   `VITE_FIREBASE_AUTH_EMULATOR_HOST`, run `dist/server.cjs` with `FIREBASE_PROJECT_ID`,
   `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST`.
+- **Android app handoff:** the app (`221blabs-com/Pathana-Shakthi-Mobile`) opens this site inside
+  itself for features it has no native screen for. `POST /api/auth/handoff` gives a signed-in user
+  a custom token; the app loads `/#handoff=<token>`, and `src/services/appHandoff.ts` accepts it
+  only when the user agent contains `PathanaShakthiApp`. Because of this, `change-password` also
+  requires `sign_in_provider === "password"`. **Deploy this site before releasing an app build
+  that uses PINs, password change, slides or "All features".**

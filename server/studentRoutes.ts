@@ -10,7 +10,7 @@ import { isEasySetting, isUiLang } from "../src/data/uiStrings";
 import { PRACTICE_KIND_LIST } from "../src/data/practice";
 import { MATHS_TEST_KINDS } from "../src/data/mathsTest";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "./firebaseAdmin";
-import { AuthenticatedRequest, requireFirebaseUser, requireRole } from "./firebaseRoutes";
+import { AuthenticatedRequest, requireFirebaseUser, requireProfile, requireRole } from "./firebaseRoutes";
 import { forgetProfile, rateLimit } from "./security";
 import { schoolForCode } from "./schoolCode";
 import { checkPin, passwordProblem } from "./studentPin";
@@ -272,7 +272,9 @@ export function ownStudentId(req: AuthenticatedRequest): string | null {
 router.post("/auth/change-password", requireFirebaseUser, requireRole(["faculty", "admin", "superadmin"]), rateLimit("change-password", 5, 60_000), async (req: AuthenticatedRequest, res: Response) => {
   const problem = passwordProblem(req.body?.newPassword);
   if (problem) return res.status(400).json({ error: problem });
-  if (Date.now() / 1000 - Number(req.firebaseUser?.auth_time || 0) > 5 * 60) {
+  // Only a sign-in with the password itself counts: a handoff token is also
+  // "recent" but proves nothing about knowing the current password.
+  if (req.firebaseUser?.firebase?.sign_in_provider !== "password" || Date.now() / 1000 - Number(req.firebaseUser?.auth_time || 0) > 5 * 60) {
     return res.status(401).json({ error: "Please type your current password again.", code: "reauth" });
   }
   try {
@@ -287,6 +289,28 @@ router.post("/auth/change-password", requireFirebaseUser, requireRole(["faculty"
   } catch (error: any) {
     console.error("Change password error:", error?.code || error?.message || error);
     return res.status(500).json({ error: "Could not change the password right now." });
+  }
+});
+
+/* ---------------------------------------------------------------
+   POST /api/auth/handoff: a signed-in person's Android app asks for a
+   one-time sign-in token to open the website inside itself as the same
+   account. A revoked or disabled account gets none.
+---------------------------------------------------------------- */
+router.post("/auth/handoff", requireFirebaseUser, requireProfile, rateLimit("handoff", 20, 60_000), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { auth } = getFirebaseAdmin();
+    const bearer = String(req.header("authorization") || "").slice(7);
+    const decoded = await auth.verifyIdToken(bearer, true);
+    const claims: Record<string, unknown> = { role: req.appUser!.role };
+    if (req.appUser!.role === "student") {
+      claims.studentId = req.appUser!.id;
+      claims.grade = req.appUser!.grade;
+    }
+    return res.json({ token: await auth.createCustomToken(decoded.uid, claims) });
+  } catch (error: any) {
+    console.error("App handoff error:", error?.code || error?.message || error);
+    return res.status(401).json({ error: "Please sign in again." });
   }
 });
 

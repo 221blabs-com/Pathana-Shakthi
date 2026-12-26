@@ -5,6 +5,7 @@ import {AppErrorBoundary} from './components/AppErrorBoundary';
 import {installClientErrorReporting} from './services/clientErrors';
 import './index.css';
 import './services/lottieSetup';
+import {completeAppHandoff} from './services/appHandoff';
 
 installClientErrorReporting();
 
@@ -15,10 +16,13 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </StrictMode>,
-);
+// The Android app may arrive with a sign-in token; finish that before drawing.
+void completeAppHandoff().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+});
