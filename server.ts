@@ -31,6 +31,7 @@ import { getFirebaseAdmin } from "./server/firebaseAdmin";
 import { WORKBOOK_SCHEMA, WORKBOOK_VERSION, buildTextWorkbook, buildWorkbookPrompt, normalizeAiWorkbook, withExercises } from "./server/unitWorkbook";
 import { exerciseItemCount } from "./src/data/workbookExercises";
 import { isPublicSpeech } from "./src/data/uiStrings";
+import { TEACHING_KIT_SCHEMA, TEACHING_KIT_VERSION, buildTeachingKitPrompt, buildTextKit, normalizeAiKit } from "./src/data/teachingKit";
 import { storableImage, type StorableImage } from "./server/imageCheck";
 import { EXPLAINER_SCHEMA, buildExplainerPrompt, buildTextExplainer, explainerUpToDate, normalizeAiExplainer } from "./src/data/explainer";
 import { BOOK_ACTIVITIES_SCHEMA, BOOK_ACTIVITIES_VERSION, buildBookActivitiesPrompt, buildTextActivities, normalizeAiActivities } from "./src/data/bookActivities";
@@ -3466,6 +3467,47 @@ app.get(
     }
   }
 );
+
+/* The chapter as a slide deck and flashcards (src/data/teachingKit.ts). Built
+   from the published text at once; one AI request improves it and is stored. */
+const kitInFlight = new Set<string>();
+async function makeAiKit(id: string, reading: any) {
+  if (kitInFlight.has(id)) return;
+  kitInFlight.add(id);
+  const { db } = getFirebaseAdmin();
+  const ref = db.collection(READINGS_COLLECTION).doc(id);
+  try {
+    await ref.update({ teachingKitTriedAt: new Date().toISOString() });
+    const result = await generateWithOllama(buildTeachingKitPrompt(reading), { format: TEACHING_KIT_SCHEMA as any, temperature: 0.3 });
+    const teachingKit = normalizeAiKit(extractJsonObject(result.text), reading);
+    await ref.update({ teachingKit });
+    console.log(`[KIT] ${id}: AI deck ready (${teachingKit.slides.length} slides, ${teachingKit.flashcards.length} cards, ${result.model}).`);
+  } catch (error: any) {
+    console.warn(`[KIT] ${id}: AI deck failed (${String(error?.message || error).slice(0, 160)}); the text-only deck is used.`);
+  } finally {
+    kitInFlight.delete(id);
+  }
+}
+
+app.get("/api/readings/:id/teaching-kit", requireFirebaseUser, requireProfile, async (req: AuthenticatedRequest, res) => {
+  try {
+    const { db } = getFirebaseAdmin();
+    const snap = await db.collection(READINGS_COLLECTION).doc(req.params.id).get();
+    const reading = snap.data();
+    if (!snap.exists || !studentMayRead(req, reading)) {
+      return res.status(404).json({ success: false, error: "Reading not found." });
+    }
+    if (reading?.teachingKit?.version === TEACHING_KIT_VERSION) return res.json({ success: true, kit: reading.teachingKit, pending: false });
+    const tried = Date.parse(String(reading?.teachingKitTriedAt || "")) || 0;
+    // Only a teacher's request starts the AI, so a class opening flashcards never spends the quota.
+    const start = req.query.ai !== "0" && req.appUser?.role !== "student" && Date.now() - tried > 6 * 3_600_000;
+    if (start) void makeAiKit(snap.id, reading);
+    return res.json({ success: true, kit: buildTextKit(reading as any), pending: start || kitInFlight.has(snap.id) });
+  } catch (error: any) {
+    console.error("Teaching kit error:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Could not build the slides right now." });
+  }
+});
 
 app.get(
   "/api/readings/:id/images",

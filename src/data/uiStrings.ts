@@ -78,6 +78,7 @@ const S = {
   chapters: { English: 'Chapters', Telugu: 'పాఠాలు', Hindi: 'पाठ' },
   watch: { English: 'Watch', Telugu: 'చూడు', Hindi: 'देखो' },
   workbook: { English: 'Workbook', Telugu: 'వర్క్‌బుక్', Hindi: 'कार्यपुस्तिका' },
+  flashcards: { English: 'Cards', Telugu: 'కార్డులు', Hindi: 'कार्ड' },
   bookActivities: { English: 'Activities', Telugu: 'కృత్యాలు', Hindi: 'गतिविधियाँ' },
   // Chapter practice (PracticePanel): one instruction per kind, said aloud.
   practice: { English: 'Practice', Telugu: 'అభ్యాసం', Hindi: 'अभ्यास' },

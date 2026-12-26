@@ -10,6 +10,7 @@ import {
 import { firebaseAuth } from './firebase';
 import { withOffline } from './offlineCache';
 import type { BookActivities } from '../data/bookActivities';
+import type { TeachingKit } from '../data/teachingKit';
 import type { AssessmentEntry, AssessmentRound } from '../data/registers';
 import type { ChapterStats, LabStats, MapReading, PlanEntry, PlanUpdate } from '../data/curriculumMap';
 import type { FlnCheck, FlnResult, FlnSummary, OrfNorm, WRITING_RUBRIC } from '../data/flnCheck';
@@ -585,6 +586,12 @@ export const backendApi = {
     explainer: (id: string, bulk = false) =>
       withOffline(`explainer/${id}`, () =>
         apiFetch<{ success: boolean; explainer: ChapterExplainer; pending: boolean }>('/api/readings/' + encodeURIComponent(id) + '/explainer' + (bulk ? '?ai=0' : ''))
+      ),
+
+    // The chapter as a slide deck and flashcards (src/data/teachingKit.ts).
+    teachingKit: (id: string) =>
+      withOffline(`teaching-kit/${id}`, () =>
+        apiFetch<{ success: boolean; kit: TeachingKit; pending: boolean }>('/api/readings/' + encodeURIComponent(id) + '/teaching-kit')
       ),
 
     // The chapter's own exercises as interactive activities (src/data/bookActivities.ts).

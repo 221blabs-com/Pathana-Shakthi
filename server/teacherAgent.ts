@@ -172,8 +172,8 @@ function findEnglishUnit(ref: unknown) {
 }
 
 const KIND_LABEL: Record<string, string> = { reading: "📘 Read", workbook: "📝 Workbook", activities: "🧩 Book activities", practice: "🎯 Practice", fln: "🧪 Reading check", lab: "🎮 Learn & Play", english1: "📘 My English Book", dictionary: "🔤 Word practice" };
-const PRINT_KINDS = ["day_plan", "report", "competencies", "chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers", "tlm_card", "english1_plan", "english1_worksheet", "english1_flashcards", "number_cards", "hundred_chart", "fact_cards", "clock", "alphabet"];
-const CHAPTER_PRINTS = ["chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers"];
+const PRINT_KINDS = ["day_plan", "report", "competencies", "chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers", "slide_deck", "flashcards", "tlm_card", "english1_plan", "english1_worksheet", "english1_flashcards", "number_cards", "hundred_chart", "fact_cards", "clock", "alphabet"];
+const CHAPTER_PRINTS = ["chapter", "word_cards", "reading_cards", "question_cards", "worksheet", "worksheet_answers", "book_activities", "book_activities_answers", "practice_sheet", "practice_answers", "slide_deck", "flashcards"];
 const SCREENS = ["today", "class_support", "class_fln", "class_levels", "class_report", "class_progress", "curriculum", "registers", "students", "books", "tlm", "handbook", "learnplay"];
 
 export const TEACHER_TOOLS: AgentTool<Ctx>[] = [

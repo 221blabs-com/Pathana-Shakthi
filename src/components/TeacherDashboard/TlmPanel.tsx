@@ -22,6 +22,7 @@ import { ALL_GRADES } from '../../data/grades';
 import { LEVEL_INFO } from '../../data/readingLevels';
 import { wordsPerPageForGrade } from '../../services/publishedReadingToStory';
 import { openExplainer } from '../ExplainerPlayer';
+import { openTeachingKit } from '../TeachingKitPanel';
 import { openBookActivities } from '../BookActivitiesPanel';
 import { bookActivitiesHtml } from '../../services/bookActivitiesPrint';
 import { offlineBooks } from '../../services/offlineBooks';
@@ -185,6 +186,12 @@ export const TlmPanel: React.FC<{ grade: string; onSelectGrade: (g: string) => v
                   className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3 py-2 text-xs font-black text-sky-900 shadow-xs hover:border-sky-500"
                 >
                   🎬 Play animated lesson (projector)
+                </button>
+                <button type="button" id="tlm-slides" onClick={() => openTeachingKit({ readingId: chosen.id, chapterTitle: chosen.chapterTitle })} className="inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-xs font-black text-orange-900 shadow-xs hover:border-orange-500">
+                  📊 Slide deck
+                </button>
+                <button type="button" id="tlm-flashcards" onClick={() => openTeachingKit({ readingId: chosen.id, chapterTitle: chosen.chapterTitle, tab: 'cards' })} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-black text-rose-900 shadow-xs hover:border-rose-500">
+                  🃏 Flashcards
                 </button>
                 <Btn id="tlm-reader" busy={busy === 'reader'} onClick={() => run('reader', async () => {
                   const r = await reading();

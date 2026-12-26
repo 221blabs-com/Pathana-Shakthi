@@ -23,6 +23,7 @@ import {
 } from './services/authService';
 import { firebaseAuthService } from './services/firebaseAuthService';
 import { firebaseAuth } from './services/firebase';
+import { TeachingKitHost } from './components/TeachingKitPanel';
 import { ChangePasswordDialog } from './components/ChangePasswordDialog';
 import { soundEffects } from './services/soundEffects';
 
@@ -1130,6 +1131,8 @@ export default function App() {
       <NetworkRetryToast />
 
       <ExplainerHost />
+
+      <TeachingKitHost isStudent={session?.role === 'student'} />
 
       <BookActivitiesHost
         studentId={

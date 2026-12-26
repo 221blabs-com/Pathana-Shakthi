@@ -6,7 +6,7 @@
 import { isMathsReading } from './mathsScenes';
 
 export type ChapterPrimary = 'read' | 'test';
-export type ChapterAction = 'watch' | 'qa' | 'practice' | 'fln' | 'workbook' | 'activities';
+export type ChapterAction = 'watch' | 'qa' | 'practice' | 'fln' | 'workbook' | 'activities' | 'cards';
 
 export interface ChapterPlan {
   primary: ChapterPrimary;
@@ -14,6 +14,6 @@ export interface ChapterPlan {
 }
 
 export function chapterPlan(chapter: { subject?: string }): ChapterPlan {
-  if (isMathsReading(chapter)) return { primary: 'test', actions: ['watch', 'qa', 'workbook', 'activities'] };
-  return { primary: 'read', actions: ['watch', 'practice', 'fln', 'workbook', 'activities'] };
+  if (isMathsReading(chapter)) return { primary: 'test', actions: ['watch', 'qa', 'workbook', 'activities', 'cards'] };
+  return { primary: 'read', actions: ['watch', 'practice', 'fln', 'workbook', 'activities', 'cards'] };
 }

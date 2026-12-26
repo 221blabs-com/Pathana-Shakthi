@@ -21,6 +21,7 @@ import { printDayPlan } from '../components/TeacherDashboard/TodayPanel';
 import { printReport } from '../components/TeacherDashboard/ReportPanel';
 import { printCompetencies } from '../components/TeacherDashboard/CompetencyPanel';
 import { openExplainer } from '../components/ExplainerPlayer';
+import { openTeachingKit } from '../components/TeachingKitPanel';
 import { openBookActivities } from '../components/BookActivitiesPanel';
 import { bookActivitiesHtml } from './bookActivitiesPrint';
 import { unitFlashcardsHtml, unitPlanHtml, unitWorksheetHtml } from './class1EnglishPrint';
@@ -181,6 +182,11 @@ export async function runUiAction(action: AgentAction): Promise<string> {
       if (!unit) throw new Error('Unknown unit.');
       html = a.kind === 'english1_plan' ? unitPlanHtml(unit) : a.kind === 'english1_worksheet' ? unitWorksheetHtml(unit) : unitFlashcardsHtml(unit);
       break;
+    }
+    case 'slide_deck':
+    case 'flashcards': {
+      openTeachingKit({ readingId: String(a.readingId), chapterTitle: (await reading()).chapterTitle, tab: a.kind === 'flashcards' ? 'cards' : 'slides' });
+      return 'Opened.';
     }
     case 'practice_sheet':
     case 'practice_answers': {
