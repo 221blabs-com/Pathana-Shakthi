@@ -19,7 +19,7 @@ const CLASSES = [
   { grade: 'Class 10', short: '10', emoji: '🚀', color: 'from-slate-400 to-indigo-600' },
 ];
 
-type RosterEntry = { rollNumber: string; name: string; avatar: string };
+type RosterEntry = { rollNumber: string; name: string; avatar: string; hasPin?: boolean };
 
 // Student sign-in: the school's code (once per device, usually typed by the
 // teacher), then tap your class, then tap your name (each shows its roll
@@ -30,9 +30,13 @@ export const StudentClassRollFields: React.FC<{
   rollNumber: string;
   onGradeChange: (grade: string) => void;
   onRollChange: (roll: string) => void;
+  pin: string;
+  onPinChange: (pin: string) => void;
+  /** The server asked for a PIN (a list loaded before the teacher set one). */
+  pinNeeded?: boolean;
   school: SavedSchool | null;
   onSchoolChange: (school: SavedSchool | null) => void;
-}> = ({ grade, rollNumber, onGradeChange, onRollChange, school, onSchoolChange }) => {
+}> = ({ grade, rollNumber, onGradeChange, onRollChange, pin, onPinChange, pinNeeded, school, onSchoolChange }) => {
   const [roster, setRoster] = useState<RosterEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -220,6 +224,24 @@ export const StudentClassRollFields: React.FC<{
               </motion.div>
             )}
           </AnimatePresence>
+          {rollNumber && (me?.hasPin || pinNeeded) && (
+            <label className="mt-3 block text-xs font-black uppercase tracking-wide text-stone-600">
+              3 · Your secret PIN 🔒
+              <input
+                id="student-pin-input"
+                type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4}
+                autoComplete="off"
+                value={pin}
+                onChange={(e) => onPinChange(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                placeholder="••••"
+                className="mt-1 w-full rounded-2xl border-2 border-stone-200 bg-white px-4 py-2.5 text-center text-2xl font-black tracking-[0.6em] outline-none focus:border-orange-400 focus:ring-4 focus:ring-orange-100"
+              />
+              <span className="mt-1 block text-[11px] font-bold normal-case text-stone-500">The 4 numbers on your sign-in card.</span>
+            </label>
+          )}
           {rollNumber && roster.length > 0 && !me && (
             <p className="mt-2 text-xs font-bold text-amber-700">No one in {grade} has roll number {rollNumber}. Check with your teacher.</p>
           )}

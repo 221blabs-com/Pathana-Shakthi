@@ -14,13 +14,13 @@ const escapeHtml = (text: string) =>
 // A printable sheet of sign-in cards: the school's sign-in code, then each
 // child's name, class and roll number, cut out and handed over so every
 // child knows how to sign in.
-function printLoginCards(grade: string, students: RosterStudent[], schoolCode: string) {
+function printLoginCards(grade: string, students: RosterStudent[], schoolCode: string, pins: Record<string, string> = {}) {
   const link = `${window.location.origin}/login?school=${schoolCode}`;
   const cards = students
     .map(
       (s) => `<div class="card"><div class="avatar">${escapeHtml(s.avatar)}</div><div><p class="name">${escapeHtml(s.name)}</p>
-<p class="meta">${escapeHtml(grade)} · Roll <b>${escapeHtml(s.rollNumber)}</b> · School code <b>${escapeHtml(schoolCode)}</b></p>
-<p class="how">Sign in: school code <b>${escapeHtml(schoolCode)}</b> (once per device), tap <b>${escapeHtml(grade)}</b>, then your name (or type roll ${escapeHtml(s.rollNumber)}).</p></div></div>`
+<p class="meta">${escapeHtml(grade)} · Roll <b>${escapeHtml(s.rollNumber)}</b> · School code <b>${escapeHtml(schoolCode)}</b>${pins[s.id] ? ` · PIN <b>${escapeHtml(pins[s.id])}</b>` : ''}</p>
+<p class="how">Sign in: school code <b>${escapeHtml(schoolCode)}</b> (once per device), tap <b>${escapeHtml(grade)}</b>, then your name (or type roll ${escapeHtml(s.rollNumber)})${pins[s.id] ? ', then your PIN. Keep your PIN secret' : ''}.</p></div></div>`
     )
     .join('');
   // Printed through a hidden frame like every other material: a pop-up
@@ -123,6 +123,53 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
     }
   };
 
+  // PINs are only readable at the moment they are made (the server keeps a hash).
+  const pinCards = async () => {
+    if (!window.confirm(`Give every child in ${grade} a new 4-number PIN and print the cards? Old PINs stop working.`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { pins } = await backendApi.school.classPins(grade, 'new');
+      printLoginCards(grade, students.filter((s) => s.active), schoolCode, Object.fromEntries(pins.map((p) => [p.id, p.pin])));
+      setNotice(`${pins.length} new PINs made for ${grade}. Print the cards now — PINs can't be shown again.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not make the PINs.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removePins = async () => {
+    if (!window.confirm(`Turn PINs off for ${grade}? Children will sign in by tapping their name.`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await backendApi.school.classPins(grade, 'remove');
+      setNotice(`PINs are off for ${grade}.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not turn the PINs off.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onePin = async (s: RosterStudent) => {
+    if (s.hasPin && !window.confirm(`Make a new PIN for ${s.name}? The old one stops working.`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { pin } = await backendApi.school.updateStudent(s.id, { pin: 'new' });
+      setNotice(`${s.name}'s PIN is ${pin}. Tell them now — it can't be shown again.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not make the PIN.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const saveEdit = (s: RosterStudent) => {
     const changes: Record<string, string> = {};
     if (draft.name.trim() !== s.name) changes.name = draft.name;
@@ -170,6 +217,20 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
           >
             <Printer className="h-3.5 w-3.5" /> Sign-in cards
           </button>
+          <button
+            type="button"
+            id="btn-pin-cards"
+            onClick={pinCards}
+            disabled={saving || !active.length || !schoolCode}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 disabled:opacity-50"
+          >
+            <KeyRound className="h-3.5 w-3.5" /> New PIN cards
+          </button>
+          {active.some((s) => s.hasPin) && (
+            <button type="button" id="btn-remove-pins" onClick={removePins} disabled={saving} className="text-xs font-bold text-stone-500 underline">
+              Turn PINs off
+            </button>
+          )}
         </div>
       </div>
 
@@ -318,6 +379,11 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        {s.active && (
+                          <button type="button" disabled={saving} onClick={() => void onePin(s)} className="roster-pin mr-1 inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-bold hover:border-sky-300">
+                            <KeyRound className="h-3 w-3" /> {s.hasPin ? 'New PIN' : 'Set PIN'}
+                          </button>
+                        )}
                         {s.active && (
                           <button
                             type="button"

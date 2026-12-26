@@ -13,6 +13,7 @@ import { getFirebaseAdmin, isFirebaseAdminConfigured } from "./firebaseAdmin";
 import { AuthenticatedRequest, requireFirebaseUser, requireRole } from "./firebaseRoutes";
 import { forgetProfile, rateLimit } from "./security";
 import { schoolForCode } from "./schoolCode";
+import { checkPin, passwordProblem } from "./studentPin";
 
 // Primary (1-5) and high school (6-10), Telangana State Board.
 export const VALID_GRADES = Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`);
@@ -151,7 +152,7 @@ router.get("/auth/class-roster", rateLimit("class-roster", 150, 60_000), codeGue
     const snap = await db.collection("students").where("schoolId", "==", school.id).where("grade", "==", grade).get();
     const students = snap.docs
       .filter((d) => d.get("active") !== false)
-      .map((d) => ({ rollNumber: String(d.get("rollNumber") || ""), name: shortName(d.get("name")), avatar: d.get("avatar") || "🧒" }))
+      .map((d) => ({ rollNumber: String(d.get("rollNumber") || ""), name: shortName(d.get("name")), avatar: d.get("avatar") || "🧒", hasPin: !!d.get("pinHash") }))
       .filter((s) => s.rollNumber)
       .sort((a, b) => Number(a.rollNumber) - Number(b.rollNumber));
     rosterCache.set(key, { at: Date.now(), students });
@@ -190,6 +191,14 @@ router.post("/auth/student-login", rateLimit("student-login", 120, 60_000), code
     if (!doc) {
       return res.status(404).json({ error: `No student with roll number ${roll} in ${grade}. Check with your teacher.` });
     }
+    // Checked and counted in one transaction, so parallel guesses can't skip the lock.
+    const pinResult = await db.runTransaction(async (tx) => {
+      const fresh = await tx.get(doc.ref);
+      const result = checkPin((fresh.data() || {}) as { pinHash?: string }, req.body?.pin);
+      if (result.update) tx.update(doc.ref, result.update);
+      return result;
+    });
+    if (pinResult.ok === false) return res.status(pinResult.status).json({ error: pinResult.error, code: pinResult.code });
     const s = doc.data();
     const uid = studentUid(doc.id);
     // The users/{uid} profile is what every protected route authorizes on.
@@ -254,6 +263,32 @@ function nextStreak(s: any, day: string, _now: Date): number {
 export function ownStudentId(req: AuthenticatedRequest): string | null {
   return req.appUser?.role === "student" ? String(req.appUser.id || "") || null : null;
 }
+
+/* ---------------------------------------------------------------
+   POST /api/auth/change-password { newPassword }: a signed-in teacher or
+   headmaster picks a new password. The token must be from a sign-in in the
+   last few minutes, so a borrowed open tab can't take over the account.
+---------------------------------------------------------------- */
+router.post("/auth/change-password", requireFirebaseUser, requireRole(["faculty", "admin", "superadmin"]), rateLimit("change-password", 5, 60_000), async (req: AuthenticatedRequest, res: Response) => {
+  const problem = passwordProblem(req.body?.newPassword);
+  if (problem) return res.status(400).json({ error: problem });
+  if (Date.now() / 1000 - Number(req.firebaseUser?.auth_time || 0) > 5 * 60) {
+    return res.status(401).json({ error: "Please type your current password again.", code: "reauth" });
+  }
+  try {
+    const { auth, db } = getFirebaseAdmin();
+    const uid = req.firebaseUser.uid;
+    await auth.updateUser(uid, { password: String(req.body.newPassword) });
+    await db.collection("users").doc(uid).set({ mustChangePassword: false, updatedAt: new Date().toISOString() }, { merge: true });
+    await auth.revokeRefreshTokens(uid);
+    forgetProfile(uid);
+    console.log(`[AUTH] ${req.appUser?.role} ${uid} changed their password.`);
+    return res.json({ ok: true });
+  } catch (error: any) {
+    console.error("Change password error:", error?.code || error?.message || error);
+    return res.status(500).json({ error: "Could not change the password right now." });
+  }
+});
 
 router.get("/student/me", requireFirebaseUser, requireRole(["student"]), async (req: AuthenticatedRequest, res) => {
   const id = ownStudentId(req);

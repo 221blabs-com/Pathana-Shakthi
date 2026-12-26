@@ -23,6 +23,7 @@ import {
 } from './services/authService';
 import { firebaseAuthService } from './services/firebaseAuthService';
 import { firebaseAuth } from './services/firebase';
+import { ChangePasswordDialog } from './components/ChangePasswordDialog';
 import { soundEffects } from './services/soundEffects';
 
 import { Navbar } from './components/Navbar';
@@ -786,6 +787,8 @@ export default function App() {
           onLogout={handleLogout}
         />
       )}
+
+      <ChangePasswordDialog session={session} onSignOut={handleLogout} />
 
       <main
         className={`flex-1 flex flex-col ${

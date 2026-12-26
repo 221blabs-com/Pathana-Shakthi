@@ -48,7 +48,7 @@ const ROLE_CONFIGS: RoleConfig[] = [
     id: 'faculty',
     label: 'Faculty',
     telugu: 'ఉపాధ్యాయులు',
-    description: 'Enter your teacher PIN',
+    description: 'Your school email and password',
     icon: GraduationCap,
   },
   {
@@ -76,6 +76,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const [studentRoll, setStudentRoll] =
     useState<string>('');
+
+  const [studentPin, setStudentPin] = useState('');
+  const [pinNeeded, setPinNeeded] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // The headmaster's school email (remembered on this device).
+  const [adminEmail, setAdminEmail] = useState<string>(() => {
+    try {
+      return localStorage.getItem('ps_last_admin_email') || 'headmaster.kothur@tg.gov.in';
+    } catch {
+      return 'headmaster.kothur@tg.gov.in';
+    }
+  });
 
   const [studentSchool, setStudentSchool] =
     useState<SavedSchool | null>(() => savedSchool());
@@ -160,6 +173,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setSelectedRole(role);
     setErrorMsg(null);
+    setNotice(null);
+    setStudentPin('');
     setStudentRoll('');
     setPassword('');
   };
@@ -209,7 +224,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         // The server finds the child in the class roster and returns a
         // signed Firebase token, so every later request is tied to this
         // child's own record.
-        const session = await firebaseAuthService.loginStudentByRoll(studentSchool.code, studentGrade, studentRoll);
+        const session = await firebaseAuthService.loginStudentByRoll(studentSchool.code, studentGrade, studentRoll, studentPin);
         authService.saveSession(session);
         soundEffects.playStarChime();
         onLoginSuccess(session);
@@ -220,6 +235,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           // The school changed its code: this device asks for the new one.
           forgetSchool();
           setStudentSchool(null);
+        }
+        if (String((error as { code?: string })?.code || '').startsWith('pin_')) {
+          setPinNeeded(true);
+          setStudentPin('');
         }
         setErrorMsg(
           error instanceof Error
@@ -313,15 +332,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         return;
       }
 
+      const headmasterEmail = adminEmail.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(headmasterEmail)) {
+        setErrorMsg("Type your school email address.");
+        return;
+      }
+
       setIsSubmitting(true);
 
       try {
         const session =
           await firebaseAuthService.loginWithPassword(
-            'headmaster.kothur@tg.gov.in',
+            headmasterEmail,
             password,
             'admin'
           );
+
+        try {
+          localStorage.setItem('ps_last_admin_email', headmasterEmail);
+        } catch {
+          /* remembering the email is optional */
+        }
 
         authService.saveSession(
           session
@@ -994,6 +1025,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       <StudentClassRollFields
                         grade={studentGrade}
                         rollNumber={studentRoll}
+                        pin={studentPin}
+                        onPinChange={(v) => {
+                          setStudentPin(v);
+                          setErrorMsg(null);
+                        }}
+                        pinNeeded={pinNeeded}
                         school={studentSchool}
                         onSchoolChange={(school) => {
                           setStudentSchool(school);
@@ -1005,6 +1042,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           soundEffects.playWordPop();
                         }}
                         onRollChange={(r) => {
+                          setStudentPin('');
+                          setPinNeeded(false);
                           setStudentRoll(r.replace(/\D/g, '').slice(0, 4));
                           setErrorMsg(null);
                         }}
@@ -1283,8 +1322,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                                 text-amber-950
                               "
                             >
-                              ZPHS Kothur School
-                              Administration
+                              School Administration
                             </p>
 
                             <p
@@ -1303,6 +1341,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                           </div>
                         </div>
                       </div>
+
+                      <label className="block text-xs font-black uppercase tracking-wide text-stone-600">
+                        School email
+                        <input
+                          id="admin-email"
+                          type="email"
+                          autoComplete="username"
+                          value={adminEmail}
+                          onChange={(e) => setAdminEmail(e.target.value)}
+                          className="mt-1.5 w-full rounded-xl border border-stone-200 bg-white px-3 py-3 text-xs font-semibold normal-case text-stone-900 outline-none focus:border-orange-400 focus:ring-4 focus:ring-orange-100"
+                        />
+                      </label>
 
                       <div>
                         <label
@@ -1405,6 +1455,38 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {selectedRole !== 'student' && (
+                  <div className="text-right">
+                    <button
+                      type="button"
+                      id="forgot-password"
+                      className="text-[11px] font-black uppercase tracking-wide text-stone-500 underline hover:text-orange-600"
+                      onClick={async () => {
+                        const email = (selectedRole === 'faculty' ? facultyEmail : adminEmail).trim().toLowerCase();
+                        setNotice(null);
+                        setErrorMsg(null);
+                        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+                          setErrorMsg('Type your school email first, then tap "Forgot password".');
+                          return;
+                        }
+                        try {
+                          await firebaseAuthService.sendReset(email);
+                          setNotice(
+                            selectedRole === 'faculty'
+                              ? 'If that email has an account, a reset link is on its way. No email? Ask your headmaster to reset your password.'
+                              : 'If that email has an account, a reset link is on its way. No email? Ask the Pathana Shakthi team to reset your password.'
+                          );
+                        } catch (error) {
+                          setErrorMsg(error instanceof Error ? error.message : 'Could not send the reset link.');
+                        }
+                      }}
+                    >
+                      Forgot password?
+                    </button>
+                    {notice && <p className="mt-1 text-left text-xs font-bold text-emerald-700">{notice}</p>}
+                  </div>
+                )}
 
                 {/* SUBMIT */}
 

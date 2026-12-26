@@ -526,6 +526,8 @@ export interface UserSession {
   section?: string;
   designation?: string;
   phone?: string;
+  /** A staff account still on the temporary password it was given. */
+  mustChangePassword?: boolean;
   createdAt: string;
 }
 

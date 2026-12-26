@@ -23,12 +23,15 @@ import {
   BookOpen,
   Mic,
   LogOut,
+  KeyRound,
   UserPlus,
   LayoutDashboard,
   BookA,
   UserRound,
   Info,
 } from 'lucide-react';
+
+import { CHANGE_PASSWORD_EVENT } from './ChangePasswordDialog';
 
 interface NavbarProps {
   currentRoute: AppViewRoute;
@@ -747,6 +750,20 @@ export const Navbar: React.FC<NavbarProps> = ({
             border-[#e8e4d8]
           "
         >
+          {role && role !== 'student' && (
+            <button
+              type="button"
+              id="btn-change-password"
+              onClick={() => window.dispatchEvent(new Event(CHANGE_PASSWORD_EVENT))}
+              title="Change password"
+              className={`flex w-full items-center rounded-xl px-3 py-2 text-sm font-bold text-stone-600 hover:bg-sky-50 hover:text-sky-700 ${isSidebarExpanded ? 'gap-3' : 'justify-center'}`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center">
+                <KeyRound className="h-[18px] w-[18px] text-sky-600" />
+              </span>
+              {isSidebarExpanded && <span className="whitespace-nowrap">Password</span>}
+            </button>
+          )}
           <motion.button
             type="button"
 

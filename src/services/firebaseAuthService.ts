@@ -1,5 +1,8 @@
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
   signInWithCustomToken,
   signInWithEmailAndPassword,
   signOut,
@@ -108,14 +111,14 @@ export const firebaseAuthService = {
   // child up in the class roster and answers with a signed Firebase custom
   // token for that child's own account (uid student_<id>), so the browser
   // never gets to say which student it is.
-  async loginStudentByRoll(schoolCode: string, grade: string, rollNumber: string): Promise<UserSession> {
+  async loginStudentByRoll(schoolCode: string, grade: string, rollNumber: string, pin?: string): Promise<UserSession> {
     const auth = requireAuth();
     let response: Response;
     try {
       response = await fetch('/api/auth/student-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolCode, grade, rollNumber }),
+        body: JSON.stringify({ schoolCode, grade, rollNumber, pin: pin || undefined }),
       });
     } catch {
       throw new Error('No internet connection. Please check and try again.');
@@ -129,6 +132,37 @@ export const firebaseAuthService = {
     if (auth.currentUser) await signOut(auth);
     await signInWithCustomToken(auth, data.token);
     return data.session as UserSession;
+  },
+
+  // Firebase mails a reset link if the address has an account; the answer is
+  // the same either way, so this can't be used to find out who has one.
+  async sendReset(email: string): Promise<void> {
+    try {
+      await sendPasswordResetEmail(requireAuth(), email.trim());
+    } catch (error) {
+      if ((error as { code?: string })?.code !== 'auth/user-not-found') throw friendlyAuthError(error);
+    }
+  },
+
+  async changePassword(current: string, next: string): Promise<void> {
+    const auth = requireAuth();
+    const user = auth.currentUser;
+    if (!user?.email) throw new Error('Please sign in again, then change the password.');
+    const email = user.email;
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(email, current));
+    } catch (error) {
+      throw friendlyAuthError(error);
+    }
+    const response = await fetch('/api/auth/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken(true)}` },
+      body: JSON.stringify({ newPassword: next }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'Could not change the password right now.');
+    // Changing it signs every device out; sign this one back in.
+    await signInWithEmailAndPassword(auth, email, next);
   },
 
   async createFacultyAccount(

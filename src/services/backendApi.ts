@@ -260,6 +260,7 @@ export interface RosterStudent {
   active: boolean;
   lastActiveDate: string;
   sessionsCount: number;
+  hasPin?: boolean;
 }
 
 export interface SchoolTeacher {
@@ -524,9 +525,12 @@ export const backendApi = {
       changes: Partial<{
         name: string; grade: string; rollNumber: string; avatar: string; active: boolean; readingLevel: ReadingLevel | 'auto';
         easyMode: 'on' | 'off' | 'auto'; appLanguage: UiLang | 'auto' | string;
+        pin: 'new' | 'remove';
       }>
     ) =>
-      apiFetch<{ student: RosterStudent }>(`/api/school/students/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+      apiFetch<{ student: RosterStudent; pin?: string }>(`/api/school/students/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+    classPins: (grade: string, action: 'new' | 'remove') =>
+      apiFetch<{ grade: string; pins: { id: string; rollNumber: string; pin: string }[]; count: number }>('/api/school/students/pins', { method: 'POST', body: JSON.stringify({ grade, action }) }),
     addTeacher: (input: { name: string; email: string; grades: string[]; designation?: string }) =>
       apiFetch<{ teacher: SchoolTeacher; temporaryPassword: string }>('/api/school/teachers', { method: 'POST', body: JSON.stringify(input) }),
     updateTeacher: (uid: string, changes: Partial<{ grades: string[]; active: boolean; resetPassword: boolean }>) =>
