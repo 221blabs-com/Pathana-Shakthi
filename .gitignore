@@ -28,3 +28,9 @@ firebase-service-account.json
 # IDE
 .vscode/
 .idea/
+
+# Database backups and keys (children's data; never commit)
+backups/
+*service-account*.json
+*-key.json
+hash.json

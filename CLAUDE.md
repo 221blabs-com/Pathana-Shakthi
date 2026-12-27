@@ -1319,6 +1319,12 @@ a Telugu story, Hindi quiz — stays in its own language and script.
 - Devices: saved books (`offlineBooks`, `offlineCache`), queued progress (`progressSync`), and the dialog
   `OfflineSyncModal` shows both.
 
+## Database backup, cleanup, move (docs/DATABASE.md)
+
+`scripts/database/` (`npm run db:backup|db:cleanup|db:restore`): backup of every document and account, removal of
+the seed scripts' sample records (dry run unless `--delete`, needs a same-day backup), and restore into another
+project. Sample children are listed in `scripts/sampleRoster.ts`. Never commit `backups/` or key files.
+
 ## Voice (Sarvam AI)
 
 TTS is Sarvam Bulbul v3, STT is Sarvam Saaras v4 — `SARVAM_API_KEY` in `.env`
