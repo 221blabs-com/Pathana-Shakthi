@@ -34,3 +34,4 @@ backups/
 *service-account*.json
 *-key.json
 hash.json
+review-access.txt

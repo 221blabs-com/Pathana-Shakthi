@@ -1565,3 +1565,12 @@ the class dashboard shows everything in `readingSessions`/`wordPractice`.
   only when the user agent contains `PathanaShakthiApp`. Because of this, `change-password` also
   requires `sign_in_provider === "password"`. **Deploy this site before releasing an app build
   that uses PINs, password change, slides or "All features".**
+
+## Privacy, AI reports and data deletion (Play Store)
+
+- `/privacy` and `/delete-data` are static pages (`public/*.html`); the privacy text must be kept true when data handling changes.
+- AI answers can be reported (`POST /api/reports`), a signed-in user or the public form can ask for deletion
+  (`server/reportRoutes.ts`; collections `aiReports`, `deletionRequests`). SuperAdmin → "Reports & requests" handles both;
+  erasing goes through `server/erasePerson.ts` (child or teacher/headmaster only).
+- `npm run db:review-accounts -- --key <key.json>` creates the store reviewer's school, headmaster, teacher and child
+  (`--remove` deletes them); sign-ins go to the git-ignored `review-access.txt`.

@@ -21,6 +21,7 @@ import schoolRouter from "./server/schoolRoutes";
 import dictionaryRouter from "./server/dictionary";
 import { createTutorRouter } from "./server/tutorRoutes";
 import { createFlnRouter } from "./server/flnRoutes";
+import reportRouter from "./server/reportRoutes";
 import { rateLimit, securityHeaders } from "./server/security";
 import { SarvamKeyPool, parseSarvamKeys, type SarvamKey } from "./server/sarvamKeys";
 import { runSystemCheck, type SystemCheckReport } from "./server/systemCheck";
@@ -175,6 +176,7 @@ app.use("/api", dictionaryRouter);
 app.use("/api", createTutorRouter((prompt, options) => generateWithOllama(prompt, options as TextGenerationOptions)));
 app.use("/api", createFlnRouter((prompt, options) => generateWithOllama(prompt, options as TextGenerationOptions)));
 app.use("/api", schoolRouter);
+app.use("/api", reportRouter);
 app.use("/api", createClassPlanRouter((prompt, options) => generateWithOllama(prompt, options as TextGenerationOptions)));
 app.use("/api", createTeacherAgentRouter((prompt, options) => generateWithOllama(prompt, options as TextGenerationOptions)));
 /* =========================================================
@@ -4643,6 +4645,7 @@ async function startServer() {
         },
       })
     );
+    app.get(["/privacy", "/delete-data"], (req, res) => res.sendFile(path.join(distPath, `${req.path.slice(1)}.html`)));
     app.get("*", (_req, res) => {
       res.setHeader("Cache-Control", "no-cache");
       res.sendFile(

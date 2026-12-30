@@ -18,6 +18,8 @@ import {
   LogOut,
   Loader2,
 } from 'lucide-react';
+import { Flag } from 'lucide-react';
+import { ReportsPanel } from './ReportsPanel';
 import { authService } from '../../services/authService';
 import { firebaseAuthService } from '../../services/firebaseAuthService';
 import { firebaseAuth } from '../../services/firebase';
@@ -40,7 +42,7 @@ export const SuperAdminPortalPage: React.FC<SuperAdminPortalProps> = ({ onNaviga
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [schools, setSchools] = useState<SchoolInfo[]>([]);
   const [telemetryError, setTelemetryError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'overview' | 'schools' | 'telemetry' | 'audit_logs'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'schools' | 'telemetry' | 'audit_logs' | 'reports'>('overview');
 
   // Check if session is already superadmin
   useEffect(() => {
@@ -268,6 +270,7 @@ export const SuperAdminPortalPage: React.FC<SuperAdminPortalProps> = ({ onNaviga
             { id: 'schools', label: 'Multi-School Network', icon: Building },
             { id: 'telemetry', label: 'Gemini AI Telemetry', icon: Cpu },
             { id: 'audit_logs', label: 'System Audit Logs', icon: Terminal },
+            { id: 'reports', label: 'Reports & requests', icon: Flag },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -295,6 +298,7 @@ export const SuperAdminPortalPage: React.FC<SuperAdminPortalProps> = ({ onNaviga
 
       {/* Main Content Area */}
       <main className="flex-1 p-6 max-w-7xl mx-auto w-full space-y-6">
+        {activeTab === 'reports' && <ReportsPanel />}
         {activeTab === 'overview' && (
           <div className="space-y-6">
             <SystemCheckPanel />

@@ -57,6 +57,8 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/__offline__/')) return;
+  // The policy pages are their own files: never keep one as the app's offline page.
+  if (url.pathname.startsWith('/privacy') || url.pathname.startsWith('/delete-data')) return;
 
   // Pages: the newest from the network; the saved shell when offline.
   if (req.mode === 'navigate') {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CheckCircle2, Loader2, Mic, MicOff, Plus, Send, Sparkles, Square, Volume2, X } from 'lucide-react';
+import { ReportAnswerButton } from '../ReportAnswerButton';
 import { AgentAction, AgentStepEvent, confirmAgentAction, runTeacherAgent, runUiAction } from '../../services/teacherAgent';
 import { firebaseAuth } from '../../services/firebase';
 import { kidSpeech } from '../../services/speechSynthesis';
@@ -275,6 +276,7 @@ export const MitraAgent: React.FC<{ variant?: 'panel' | 'drawer'; onClose?: () =
                 <button type="button" onClick={() => hear(t.answer)} aria-label="Read aloud" className="absolute right-2 top-2 text-violet-600">
                   <Volume2 className="h-4 w-4" />
                 </button>
+                {!t.busy && <ReportAnswerButton kind="agent" answer={t.answer} question={t.question} />}
               </div>
             )}
             {t.actions.length > 0 && (

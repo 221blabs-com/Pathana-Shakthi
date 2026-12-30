@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Loader2, Send, Sparkles, Volume2, X } from 'lucide-react';
+import { ReportAnswerButton } from './ReportAnswerButton';
 import { Language } from '../types';
 import { backendApi } from '../services/backendApi';
 import { kidSpeech } from '../services/speechSynthesis';
@@ -190,6 +191,7 @@ export const AskMitra: React.FC<{ context: TutorContext; className?: string; ope
                           <Volume2 className="h-4 w-4" />
                         </button>
                       )}
+                      {t.from === 'mitra' && <ReportAnswerButton kind="tutor" answer={t.text} question={turns[i - 1]?.text} />}
                     </div>
                   </div>
                 ))}

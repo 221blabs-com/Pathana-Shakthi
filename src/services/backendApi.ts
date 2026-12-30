@@ -381,7 +381,29 @@ export interface TutorReply {
   followUps: string[];
 }
 
+export interface DeletionMatch { type: 'student' | 'staff'; id: string; label: string }
+export interface ReportsInbox {
+  reports: Array<{ id: string; kind: string; role: string; question: string; answer: string; status: string; createdAt: string }>;
+  requests: Array<{ id: string; name?: string; role?: string; school?: string; classAndRoll?: string; contact?: string; note?: string; signedIn?: boolean; status: string; createdAt: string }>;
+}
+
 export const backendApi = {
+  // AI answers people report, and data deletion requests (server/reportRoutes.ts).
+  reports: {
+    answer: (report: { kind: 'tutor' | 'agent'; answer: string; question?: string }) =>
+      apiFetch<{ ok: boolean }>('/api/reports', { method: 'POST', body: JSON.stringify(report) }),
+    requestDeletion: () => apiFetch<{ ok: boolean }>('/api/account/deletion-request', { method: 'POST', body: '{}' }),
+    inbox: () => apiFetch<ReportsInbox>('/api/superadmin/reports'),
+    close: (kind: 'report' | 'request', id: string) =>
+      apiFetch<{ ok: boolean }>(`/api/superadmin/reports/${kind}/${encodeURIComponent(id)}`, { method: 'PATCH', body: '{}' }),
+    matches: (id: string) => apiFetch<{ matches: DeletionMatch[] }>(`/api/superadmin/deletion-requests/${encodeURIComponent(id)}/matches`),
+    erase: (id: string, person: DeletionMatch) =>
+      apiFetch<{ ok: boolean; removed: number }>(`/api/superadmin/deletion-requests/${encodeURIComponent(id)}/erase`, {
+        method: 'POST',
+        body: JSON.stringify({ type: person.type, personId: person.id }),
+      }),
+  },
+
   dictionary: {
     lookup: (words: string[]) =>
       apiFetch<{ oxford: boolean; entries: Record<string, OxfordEntry | null> }>('/api/dictionary/lookup', {

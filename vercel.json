@@ -10,6 +10,8 @@
       "source": "/api/(.*)",
       "destination": "/api"
     },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/delete-data", "destination": "/delete-data.html" },
     {
       "source": "/((?!api/).*)",
       "destination": "/index.html"

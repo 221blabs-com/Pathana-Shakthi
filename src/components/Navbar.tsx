@@ -32,6 +32,8 @@ import {
 } from 'lucide-react';
 
 import { CHANGE_PASSWORD_EVENT } from './ChangePasswordDialog';
+import { PrivacyDialog } from './PrivacyDialog';
+import { ShieldCheck } from 'lucide-react';
 
 interface NavbarProps {
   currentRoute: AppViewRoute;
@@ -65,6 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isSidebarHovered, setIsSidebarHovered] =
     useState(false);
 
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const isSidebarExpanded =
     !isCollapsed || isSidebarHovered;
 
@@ -764,6 +767,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isSidebarExpanded && <span className="whitespace-nowrap">Password</span>}
             </button>
           )}
+          {role && (
+            <button
+              type="button"
+              id="btn-privacy"
+              onClick={() => setShowPrivacy(true)}
+              title="Privacy and my data"
+              className={`flex w-full items-center rounded-xl px-3 py-2 text-sm font-bold text-stone-600 hover:bg-emerald-50 hover:text-emerald-700 ${isSidebarExpanded ? 'gap-3' : 'justify-center'}`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center">
+                <ShieldCheck className="h-[18px] w-[18px] text-emerald-600" />
+              </span>
+              {isSidebarExpanded && <span className="whitespace-nowrap">Privacy</span>}
+            </button>
+          )}
+          {showPrivacy && <PrivacyDialog isStudent={role === 'student'} onClose={() => setShowPrivacy(false)} />}
           <motion.button
             type="button"
 

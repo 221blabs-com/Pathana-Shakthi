@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delete my data · Pathana Shakthi</title><link rel="stylesheet" href="/legal.css"></head>
+<body>
+<h1>Ask us to delete data</h1>
+<p>For parents, teachers and headmasters of schools using Pathana Shakthi (221B Labs). We check with the school that the request is genuine, then delete the account and the learning records. Chapters a teacher published stay for the class, without the teacher's name. See the <a href="/privacy.html">privacy policy</a>.</p>
+<form id="form">
+<label for="name">Name of the child or teacher</label><input id="name" name="name" required maxlength="100">
+<label for="school">School</label><input id="school" name="school" required maxlength="150">
+<label for="classAndRoll">Class and roll number (for a child)</label><input id="classAndRoll" name="classAndRoll" maxlength="60">
+<label for="contact">Your phone number or email</label><input id="contact" name="contact" required maxlength="120">
+<label for="note">Anything else we should know</label><textarea id="note" name="note" rows="3" maxlength="1000"></textarea>
+<button type="submit">Send request</button>
+<div id="status" role="status"></div>
+</form>
+<script src="/delete-data.js"></script>
+</body>
+</html>
