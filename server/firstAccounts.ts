@@ -65,3 +65,29 @@ export async function ensureFirstAccounts(): Promise<boolean> {
     throw error;
   }
 }
+
+// The owner's chosen demo sign-ins (1 Jan 2027), applied once. Staff passwords
+// were set in Firebase itself and are not in this file; the demo child's short
+// password is public knowledge, so remove the demo child before real use.
+const DEMO_EMAILS = { first_teacher: "shailaja.devi@school.gov.in", first_headmaster: "headmaster@mpps.tgedu.in" };
+const DEMO_CHILD_HASH = "0086bfd9bae6103a0998c2ca:68b3831cf91c48666105262ef714a8b88902153cae793db4a933ddc34d05283f";
+
+export async function ensureDemoSignIns(): Promise<void> {
+  const { db, auth } = getFirebaseAdmin();
+  const child = db.collection("students").doc("DEMO001");
+  if (!(await child.get()).exists) return;
+  const marker = db.collection("system").doc("demoSignIns");
+  const claimed = await marker.create({ at: new Date().toISOString() }).then(() => true, () => false);
+  if (!claimed) return;
+  try {
+    for (const [uid, email] of Object.entries(DEMO_EMAILS)) {
+      await auth.updateUser(uid, { email, emailVerified: true });
+      await db.collection("users").doc(uid).set({ email }, { merge: true });
+    }
+    await child.update({ pinHash: DEMO_CHILD_HASH, pinFails: 0, pinLockedUntil: 0 });
+    console.log("[SETUP] Demo sign-ins updated.");
+  } catch (error) {
+    await marker.delete().catch(() => undefined);
+    throw error;
+  }
+}

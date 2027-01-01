@@ -83,9 +83,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   // The headmaster's school email (remembered on this device).
   const [adminEmail, setAdminEmail] = useState<string>(() => {
     try {
-      return localStorage.getItem('ps_last_admin_email') || 'headmaster@221blabs.com';
+      return localStorage.getItem('ps_last_admin_email') || 'headmaster@mpps.tgedu.in';
     } catch {
-      return 'headmaster@221blabs.com';
+      return 'headmaster@mpps.tgedu.in';
     }
   });
 

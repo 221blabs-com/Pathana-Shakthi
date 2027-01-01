@@ -12,7 +12,7 @@ import { MATHS_TEST_KINDS } from "../src/data/mathsTest";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "./firebaseAdmin";
 import { AuthenticatedRequest, requireFirebaseUser, requireProfile, requireRole } from "./firebaseRoutes";
 import { forgetProfile, rateLimit } from "./security";
-import { ensureFirstAccounts } from "./firstAccounts";
+import { ensureDemoSignIns, ensureFirstAccounts } from "./firstAccounts";
 import { matchPassword, passwordProblem } from "./studentPin";
 
 // Primary (1-5) and high school (6-10), Telangana State Board.
@@ -108,6 +108,7 @@ router.get("/auth/schools", rateLimit("auth-schools", 150, 60_000), async (_req,
   try {
     if (schoolList && Date.now() - schoolList.at < 60_000) return res.json({ schools: schoolList.schools });
     await ensureFirstAccounts().catch((error) => console.error("First accounts error:", error?.message || error));
+    await ensureDemoSignIns().catch((error) => console.error("Demo sign-ins error:", error?.message || error));
     const { db } = getFirebaseAdmin();
     const snap = await db.collection("schools").limit(500).get();
     const schools = snap.docs
