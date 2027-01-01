@@ -123,7 +123,10 @@ export const MitraAgent: React.FC<{ variant?: 'panel' | 'drawer'; onClose?: () =
       // storage full: the chat simply is not kept
     }
   }, [turns]);
-  useEffect(() => endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), [turns]);
+  // Braces matter: newer Chrome returns a Promise here, and React would call it as the effect's cleanup.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [turns]);
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const patch = (id: string, fn: (t: MitraTurn) => MitraTurn) => setTurns((all) => all.map((t) => (t.id === id ? fn(t) : t)));
