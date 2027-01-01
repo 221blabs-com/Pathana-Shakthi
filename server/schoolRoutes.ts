@@ -11,10 +11,9 @@ import { effectiveReadingLevel, isReadingLevel } from "../src/data/readingLevels
 import { isEasySetting, isUiLang } from "../src/data/uiStrings";
 import { getFirebaseAdmin } from "./firebaseAdmin";
 import { AuthenticatedRequest, requireFirebaseUser, requireRole } from "./firebaseRoutes";
-import { forgetRoster, prefsUpdate, studentUid, todayKey, VALID_GRADES } from "./studentRoutes";
+import { prefsUpdate, studentUid, todayKey, VALID_GRADES } from "./studentRoutes";
 import { forgetProfile, rateLimit } from "./security";
 import { buildSchoolRegisters } from "./schoolRegisters";
-import { ensureSchoolCode } from "./schoolCode";
 import { academicYear } from "../src/data/registers";
 
 const router = Router();
@@ -339,7 +338,10 @@ router.post("/school/students", ...staff, async (req: AuthenticatedRequest, res:
     let ref = db.collection("students").doc(base);
     if ((await ref.get()).exists) ref = db.collection("students").doc(`${base}_${randomBytes(3).toString("hex")}`);
     const now = new Date().toISOString();
+    // Every child needs a password to sign in: shown once to whoever added them.
+    const pin = generatePin();
     await ref.set({
+      pinHash: hashPin(pin),
       id: ref.id,
       name,
       grade,
@@ -366,9 +368,8 @@ router.post("/school/students", ...staff, async (req: AuthenticatedRequest, res:
       dailyActivity: {},
       struggledWords: {},
     });
-    forgetRoster(grade);
     console.log(`[SCHOOL] ${req.appUser?.role} added ${grade} roll ${roll} (${ref.id}).`);
-    return res.json({ student: { id: ref.id, name, grade, rollNumber: roll, avatar, active: true, lastActiveDate: "", sessionsCount: 0 } });
+    return res.json({ pin, student: { id: ref.id, name, grade, rollNumber: roll, avatar, hasPin: true, active: true, lastActiveDate: "", sessionsCount: 0 } });
   } catch (error: any) {
     console.error("Add student error:", error?.message || error);
     return res.status(500).json({ error: "Could not add the student right now." });
@@ -415,8 +416,6 @@ router.patch("/school/students/:id", ...staff, async (req: AuthenticatedRequest,
     if (req.body?.pin === "new") {
       newPin = generatePin();
       Object.assign(update, { pinHash: hashPin(newPin), pinFails: 0, pinLockedUntil: 0 });
-    } else if (req.body?.pin === "remove") {
-      Object.assign(update, { pinHash: FieldValue.delete(), pinFails: 0, pinLockedUntil: 0 });
     }
     if (!Object.keys(update).length) return res.status(400).json({ error: "Nothing to change." });
 
@@ -439,8 +438,6 @@ router.patch("/school/students/:id", ...staff, async (req: AuthenticatedRequest,
     if ((await userRef.get()).exists) await userRef.set(profile, { merge: true });
     forgetProfile(uid);
     if (!willBeActive) await auth.revokeRefreshTokens(uid).catch(() => undefined);
-    forgetRoster(String(current.grade));
-    forgetRoster(grade);
     console.log(`[SCHOOL] ${req.appUser?.role} updated student ${snap.id}: ${Object.keys(update).filter((k) => k !== "updatedAt").join(", ")}.`);
     const after: Record<string, any> = { ...current, ...update };
     if (req.body?.readingLevel === "auto") delete after.readingLevel;
@@ -449,7 +446,7 @@ router.patch("/school/students/:id", ...staff, async (req: AuthenticatedRequest,
     return res.json({
       ...(newPin ? { pin: newPin } : {}),
       student: {
-        hasPin: req.body?.pin === "new" ? true : req.body?.pin === "remove" ? false : !!current.pinHash,
+        hasPin: req.body?.pin === "new" || !!current.pinHash,
         id: snap.id,
         name: after.name,
         grade: after.grade,
@@ -470,13 +467,11 @@ router.patch("/school/students/:id", ...staff, async (req: AuthenticatedRequest,
   }
 });
 
-// Sign-in PINs for a whole class. { grade, action: "new" } gives every active
-// child a new PIN and returns them once (to print on the sign-in cards);
-// "remove" goes back to tapping the name only. Only hashes are stored.
+// New passwords for a whole class, returned once (to print on the sign-in
+// cards). Only hashes are stored.
 router.post("/school/students/pins", ...staff, async (req: AuthenticatedRequest, res: Response) => {
   const grade = String(req.body?.grade || "");
-  const action = req.body?.action;
-  if (!VALID_GRADES.includes(grade) || (action !== "new" && action !== "remove")) return res.status(400).json({ error: "Choose a class." });
+  if (!VALID_GRADES.includes(grade) || req.body?.action !== "new") return res.status(400).json({ error: "Choose a class." });
   try {
     const school = await resolveSchool(req);
     if (!school) return res.status(404).json({ error: "Your account is not linked to a school." });
@@ -487,18 +482,17 @@ router.post("/school/students/pins", ...staff, async (req: AuthenticatedRequest,
     for (let i = 0; i < docs.length; i += 400) {
       const batch = db.batch();
       for (const d of docs.slice(i, i + 400)) {
-        const pin = action === "new" ? generatePin() : "";
-        batch.update(d.ref, { pinHash: pin ? hashPin(pin) : FieldValue.delete(), pinFails: 0, pinLockedUntil: 0, updatedAt: new Date().toISOString() });
-        if (pin) pins.push({ id: d.id, rollNumber: String(d.get("rollNumber") || ""), pin });
+        const pin = generatePin();
+        batch.update(d.ref, { pinHash: hashPin(pin), pinFails: 0, pinLockedUntil: 0, updatedAt: new Date().toISOString() });
+        pins.push({ id: d.id, rollNumber: String(d.get("rollNumber") || ""), pin });
       }
       await batch.commit();
     }
-    forgetRoster(grade);
-    console.log(`[SCHOOL] ${req.appUser?.role} ${action === "new" ? "made new" : "removed"} PINs for ${grade} (${docs.length}).`);
+    console.log(`[SCHOOL] ${req.appUser?.role} made new passwords for ${grade} (${docs.length}).`);
     return res.json({ grade, pins, count: docs.length });
   } catch (error: any) {
-    console.error("Class PINs error:", error?.message || error);
-    return res.status(500).json({ error: "Could not change the PINs right now." });
+    console.error("Class passwords error:", error?.message || error);
+    return res.status(500).json({ error: "Could not change the passwords right now." });
   }
 });
 
@@ -513,35 +507,6 @@ export async function gradesForUser(req: AuthenticatedRequest): Promise<string[]
   return snap && !snap.empty ? cleanGrades(snap.docs[0].get("assignedGrades")) : [];
 }
 
-/* ---------------------------------------------------------------
-   School sign-in code (server/schoolCode.ts): every teacher of the school
-   can see it (it is printed on the sign-in cards); only admins can change
-   it, which makes every school device ask for the new code.
----------------------------------------------------------------- */
-router.get("/school/sign-in-code", ...staff, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const school = await resolveSchool(req);
-    if (!school) return res.status(404).json({ error: "Your account is not linked to a school." });
-    const code = await ensureSchoolCode(school.id);
-    return res.json({ code, schoolName: school.name });
-  } catch (error: any) {
-    console.error("Sign-in code error:", error?.message || error);
-    return res.status(500).json({ error: "Could not load the school sign-in code." });
-  }
-});
-
-router.post("/school/sign-in-code/reset", ...admins, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const school = await resolveSchool(req);
-    if (!school) return res.status(404).json({ error: "Your account is not linked to a school." });
-    const code = await ensureSchoolCode(school.id, true);
-    console.log(`[SCHOOL] ${req.appUser?.role} reset the sign-in code of ${school.id}.`);
-    return res.json({ code, schoolName: school.name });
-  } catch (error: any) {
-    console.error("Sign-in code reset error:", error?.message || error);
-    return res.status(500).json({ error: "Could not change the school sign-in code." });
-  }
-});
 
 router.get("/school/my-classes", ...staff, async (req: AuthenticatedRequest, res: Response) => {
   try {

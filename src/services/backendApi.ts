@@ -537,12 +537,10 @@ export const backendApi = {
     overview: () => apiFetch<SchoolOverview>('/api/school/overview'),
     registers: (month: string) => apiFetch<SchoolRegisters>(`/api/school/registers?month=${encodeURIComponent(month)}`),
     myClasses: () => apiFetch<{ grades: string[] }>('/api/school/my-classes'),
-    signInCode: () => apiFetch<{ code: string; schoolName: string }>('/api/school/sign-in-code'),
-    resetSignInCode: () => apiFetch<{ code: string; schoolName: string }>('/api/school/sign-in-code/reset', { method: 'POST', body: '{}' }),
     roster: (grade: string) =>
       apiFetch<{ grade: string; students: RosterStudent[]; nextRoll: string }>(`/api/school/students?grade=${encodeURIComponent(grade)}`),
     addStudent: (input: { grade: string; name: string; rollNumber: string; avatar: string }) =>
-      apiFetch<{ student: RosterStudent }>('/api/school/students', { method: 'POST', body: JSON.stringify(input) }),
+      apiFetch<{ student: RosterStudent; pin: string }>('/api/school/students', { method: 'POST', body: JSON.stringify(input) }),
     updateStudent: (
       id: string,
       changes: Partial<{
@@ -552,7 +550,7 @@ export const backendApi = {
       }>
     ) =>
       apiFetch<{ student: RosterStudent; pin?: string }>(`/api/school/students/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(changes) }),
-    classPins: (grade: string, action: 'new' | 'remove') =>
+    classPins: (grade: string, action: 'new') =>
       apiFetch<{ grade: string; pins: { id: string; rollNumber: string; pin: string }[]; count: number }>('/api/school/students/pins', { method: 'POST', body: JSON.stringify({ grade, action }) }),
     addTeacher: (input: { name: string; email: string; grades: string[]; designation?: string }) =>
       apiFetch<{ teacher: SchoolTeacher; temporaryPassword: string }>('/api/school/teachers', { method: 'POST', body: JSON.stringify(input) }),

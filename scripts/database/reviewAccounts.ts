@@ -4,7 +4,7 @@
 // Remove them after review with --remove.
 import { randomInt } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { generateSchoolCode } from '../../server/schoolCode';
+import { generatePin, hashPin } from '../../server/studentPin';
 import { eraseStaff, eraseStudent } from '../../server/erasePerson';
 import { args, openProject, type Project } from './common';
 
@@ -18,10 +18,10 @@ const password = () => {
 };
 
 export interface ReviewAccess {
-  schoolCode: string;
+  schoolName: string;
   headmaster: { email: string; password: string };
   teacher: { email: string; password: string };
-  child: { grade: string; roll: string };
+  child: { roll: string; password: string };
 }
 
 async function account(project: Project, email: string, profile: Record<string, unknown>) {
@@ -46,12 +46,12 @@ export async function createReviewAccess(project: Project, teacherEmail: string,
   const { db } = project;
   const now = new Date().toISOString();
   const school = db.collection('schools').doc(SCHOOL.id);
-  const schoolCode = (await school.get()).get('signInCode') || generateSchoolCode();
-  await school.set({ id: SCHOOL.id, name: SCHOOL.name, signInCode: schoolCode, headmasterName: 'Review Headmaster', reviewOnly: true }, { merge: true });
+  await school.set({ id: SCHOOL.id, name: SCHOOL.name, headmasterName: 'Review Headmaster', reviewOnly: true }, { merge: true });
   const head = await account(project, headEmail, { role: 'admin', name: 'Review Headmaster', avatar: '👨‍💼' });
   const teacher = await account(project, teacherEmail, { role: 'faculty', name: 'Review Teacher', avatar: '👩‍🏫', grades: ['Class 3'] });
+  const childPassword = generatePin();
   await db.collection('students').doc(CHILD.id).set(
-    { id: CHILD.id, name: CHILD.name, grade: CHILD.grade, rollNumber: CHILD.roll, avatar: '🧒', schoolId: SCHOOL.id, schoolName: SCHOOL.name, active: true, addedBy: teacher.uid, updatedAt: now },
+    { pinHash: hashPin(childPassword), id: CHILD.id, name: CHILD.name, grade: CHILD.grade, rollNumber: CHILD.roll, avatar: '🧒', schoolId: SCHOOL.id, schoolName: SCHOOL.name, active: true, addedBy: teacher.uid, updatedAt: now },
     { merge: true },
   );
   await db.collection('publishedReadings').doc(READING).set({
@@ -70,10 +70,10 @@ export async function createReviewAccess(project: Project, teacherEmail: string,
     quizVersion: 2,
   });
   return {
-    schoolCode,
+    schoolName: SCHOOL.name,
     headmaster: { email: headEmail, password: head.password },
     teacher: { email: teacherEmail, password: teacher.password },
-    child: { grade: CHILD.grade, roll: CHILD.roll },
+    child: { roll: CHILD.roll, password: childPassword },
   };
 }
 
@@ -101,9 +101,9 @@ if (process.argv[1]?.endsWith('reviewAccounts.ts')) {
       '',
       `Teacher     : ${access.teacher.email}  /  ${access.teacher.password}`,
       `Headmaster  : ${access.headmaster.email}  /  ${access.headmaster.password}`,
-      `Student     : school code ${access.schoolCode}, then ${access.child.grade}, roll number ${access.child.roll} (Review Child)`,
+      `Student     : school ${access.schoolName}, roll number ${access.child.roll}, password ${access.child.password}`,
       '',
-      'Steps: open the app, choose Student, type the school code, tap the class, tap the name.',
+      'Steps: open the app, choose Student, pick the school, type the roll number and password.',
       'Teacher and Headmaster: choose the role, type the email and password.',
     ].join('\n');
     writeFileSync('review-access.txt', text + '\n', { mode: 0o600 });

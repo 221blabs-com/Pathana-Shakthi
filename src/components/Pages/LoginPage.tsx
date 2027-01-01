@@ -6,8 +6,7 @@ import { authService } from '../../services/authService';
 import { firebaseAuthService } from '../../services/firebaseAuthService';
 import { soundEffects } from '../../services/soundEffects';
 import { PathanaShakthiLogo } from '../PathanaShakthiLogo';
-import { StudentClassRollFields } from './StudentClassRollFields';
-import { forgetSchool, SavedSchool, savedSchool } from '../../services/schoolCode';
+import { StudentSignInFields } from './StudentSignInFields';
 
 import {
   User,
@@ -41,7 +40,7 @@ const ROLE_CONFIGS: RoleConfig[] = [
     id: 'student',
     label: 'Student',
     telugu: 'విద్యార్థి',
-    description: 'Tap your class and type your roll number',
+    description: 'School, roll number and password',
     icon: User,
   },
   {
@@ -77,21 +76,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [studentRoll, setStudentRoll] =
     useState<string>('');
 
-  const [studentPin, setStudentPin] = useState('');
-  const [pinNeeded, setPinNeeded] = useState(false);
+  const [studentPassword, setStudentPassword] = useState('');
+  const [classNeeded, setClassNeeded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   // The headmaster's school email (remembered on this device).
   const [adminEmail, setAdminEmail] = useState<string>(() => {
     try {
-      return localStorage.getItem('ps_last_admin_email') || 'headmaster.kothur@tg.gov.in';
+      return localStorage.getItem('ps_last_admin_email') || 'headmaster@221blabs.com';
     } catch {
-      return 'headmaster.kothur@tg.gov.in';
+      return 'headmaster@221blabs.com';
     }
   });
 
-  const [studentSchool, setStudentSchool] =
-    useState<SavedSchool | null>(() => savedSchool());
+  const [studentSchool, setStudentSchool] = useState('');
 
   const [password, setPassword] =
     useState<string>('');
@@ -174,7 +172,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setSelectedRole(role);
     setErrorMsg(null);
     setNotice(null);
-    setStudentPin('');
+    setStudentPassword('');
+    setClassNeeded(false);
     setStudentRoll('');
     setPassword('');
   };
@@ -206,40 +205,35 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     if (selectedRole === 'student') {
       if (!studentSchool) {
-        setErrorMsg("Type your school's sign-in code first.");
-        return;
-      }
-      if (!studentGrade) {
-        setErrorMsg('Choose your class first.');
+        setErrorMsg('Choose your school.');
         return;
       }
       if (!studentRoll) {
         setErrorMsg('Type your roll number.');
         return;
       }
+      if (!studentPassword) {
+        setErrorMsg('Type your password.');
+        return;
+      }
+      if (classNeeded && !studentGrade) {
+        setErrorMsg('Choose your class.');
+        return;
+      }
 
       setIsSubmitting(true);
 
       try {
-        // The server finds the child in the class roster and returns a
-        // signed Firebase token, so every later request is tied to this
-        // child's own record.
-        const session = await firebaseAuthService.loginStudentByRoll(studentSchool.code, studentGrade, studentRoll, studentPin);
+        // The server checks the password and returns a signed Firebase
+        // token, so every later request is tied to this child's own record.
+        const session = await firebaseAuthService.loginStudentByRoll(studentSchool, studentRoll, studentPassword, classNeeded ? studentGrade : undefined);
         authService.saveSession(session);
         soundEffects.playStarChime();
         onLoginSuccess(session);
         onNavigate('student_library');
         return;
       } catch (error) {
-        if ((error as { code?: string })?.code === 'school_code') {
-          // The school changed its code: this device asks for the new one.
-          forgetSchool();
-          setStudentSchool(null);
-        }
-        if (String((error as { code?: string })?.code || '').startsWith('pin_')) {
-          setPinNeeded(true);
-          setStudentPin('');
-        }
+        if ((error as { code?: string })?.code === 'class_required') setClassNeeded(true);
         setErrorMsg(
           error instanceof Error
             ? error.message
@@ -1022,29 +1016,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       }}
                       className="space-y-5"
                     >
-                      <StudentClassRollFields
-                        grade={studentGrade}
+                      <StudentSignInFields
+                        schoolId={studentSchool}
+                        onSchoolChange={(id) => {
+                          setStudentSchool(id);
+                          setErrorMsg(null);
+                        }}
                         rollNumber={studentRoll}
-                        pin={studentPin}
-                        onPinChange={(v) => {
-                          setStudentPin(v);
+                        onRollChange={(r) => {
+                          setStudentRoll(r.replace(/\D/g, '').slice(0, 4));
+                          setClassNeeded(false);
                           setErrorMsg(null);
                         }}
-                        pinNeeded={pinNeeded}
-                        school={studentSchool}
-                        onSchoolChange={(school) => {
-                          setStudentSchool(school);
+                        password={studentPassword}
+                        onPasswordChange={(v) => {
+                          setStudentPassword(v);
                           setErrorMsg(null);
                         }}
+                        classNeeded={classNeeded}
+                        grade={studentGrade}
                         onGradeChange={(g) => {
                           setStudentGrade(g);
-                          setErrorMsg(null);
-                          soundEffects.playWordPop();
-                        }}
-                        onRollChange={(r) => {
-                          setStudentPin('');
-                          setPinNeeded(false);
-                          setStudentRoll(r.replace(/\D/g, '').slice(0, 4));
                           setErrorMsg(null);
                         }}
                       />

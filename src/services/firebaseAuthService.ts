@@ -107,18 +107,18 @@ export const firebaseAuthService = {
     return session;
   },
 
-  // Students sign in with their class and roll number. The server looks the
-  // child up in the class roster and answers with a signed Firebase custom
+  // Students sign in with school, roll number and password. The server looks the
+  // child up and answers with a signed Firebase custom
   // token for that child's own account (uid student_<id>), so the browser
   // never gets to say which student it is.
-  async loginStudentByRoll(schoolCode: string, grade: string, rollNumber: string, pin?: string): Promise<UserSession> {
+  async loginStudentByRoll(schoolId: string, rollNumber: string, password: string, grade?: string): Promise<UserSession> {
     const auth = requireAuth();
     let response: Response;
     try {
       response = await fetch('/api/auth/student-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ schoolCode, grade, rollNumber, pin: pin || undefined }),
+        body: JSON.stringify({ schoolId, rollNumber, password, grade: grade || undefined }),
       });
     } catch {
       throw new Error('No internet connection. Please check and try again.');

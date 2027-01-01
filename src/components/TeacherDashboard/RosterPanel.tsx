@@ -11,16 +11,15 @@ const AVATARS = ['👦', '👧', '🧒'];
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-// A printable sheet of sign-in cards: the school's sign-in code, then each
-// child's name, class and roll number, cut out and handed over so every
-// child knows how to sign in.
-function printLoginCards(grade: string, students: RosterStudent[], schoolCode: string, pins: Record<string, string> = {}) {
-  const link = `${window.location.origin}/login?school=${schoolCode}`;
+// A printable sheet of sign-in cards: each child's name, class, roll number and
+// (when just made) password, cut out and handed over.
+function printLoginCards(grade: string, students: RosterStudent[], pins: Record<string, string> = {}) {
+  const link = `${window.location.origin}/login`;
   const cards = students
     .map(
       (s) => `<div class="card"><div class="avatar">${escapeHtml(s.avatar)}</div><div><p class="name">${escapeHtml(s.name)}</p>
-<p class="meta">${escapeHtml(grade)} · Roll <b>${escapeHtml(s.rollNumber)}</b> · School code <b>${escapeHtml(schoolCode)}</b>${pins[s.id] ? ` · PIN <b>${escapeHtml(pins[s.id])}</b>` : ''}</p>
-<p class="how">Sign in: school code <b>${escapeHtml(schoolCode)}</b> (once per device), tap <b>${escapeHtml(grade)}</b>, then your name (or type roll ${escapeHtml(s.rollNumber)})${pins[s.id] ? ', then your PIN. Keep your PIN secret' : ''}.</p></div></div>`
+<p class="meta">${escapeHtml(grade)} · Roll <b>${escapeHtml(s.rollNumber)}</b>${pins[s.id] ? ` · Password <b>${escapeHtml(pins[s.id])}</b>` : ''}</p>
+<p class="how">Sign in: choose your school, type roll ${escapeHtml(s.rollNumber)} and your password. Keep your password secret.</p></div></div>`
     )
     .join('');
   // Printed through a hidden frame like every other material: a pop-up
@@ -31,7 +30,7 @@ h1{font-size:18px;margin:0 0 12px}.grid{display:grid;grid-template-columns:1fr 1
 .card{display:flex;gap:12px;align-items:center;border:2px dashed #a8a29e;border-radius:14px;padding:12px;break-inside:avoid}
 .avatar{font-size:40px}.name{font-size:18px;font-weight:800;margin:0}.meta{margin:2px 0;font-size:14px}.how{margin:4px 0 0;font-size:11px;color:#57534e}
 </style></head><body><h1>Pathana Shakthi · ${escapeHtml(grade)} sign-in cards</h1>
-<p class="how" style="font-size:13px;margin:0 0 12px">School sign-in code: <b style="font-size:18px;letter-spacing:3px">${escapeHtml(schoolCode)}</b> · or open ${escapeHtml(link)} once on each school device. Keep this code inside the school.</p>
+<p class="how" style="font-size:13px;margin:0 0 12px">Open ${escapeHtml(link)}</p>
 <div class="grid">${cards}</div></body></html>`);
 }
 
@@ -50,26 +49,7 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: '', rollNumber: '', grade: '', avatar: '' });
-  const [schoolCode, setSchoolCode] = useState('');
-  const isAdmin = ['admin', 'superadmin'].includes(authService.getSession()?.role || '');
 
-  useEffect(() => {
-    backendApi.school
-      .signInCode()
-      .then((r) => setSchoolCode(r.code))
-      .catch(() => setSchoolCode(''));
-  }, []);
-
-  const resetCode = async () => {
-    if (!window.confirm('Make a new school sign-in code? Every school device will ask for the new code, and old sign-in cards stop working.')) return;
-    try {
-      const r = await backendApi.school.resetSignInCode();
-      setSchoolCode(r.code);
-      setNotice(`New school sign-in code: ${r.code}. Print new sign-in cards.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not change the code.');
-    }
-  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,8 +77,8 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
     setSaving(true);
     setError('');
     try {
-      const { student } = await backendApi.school.addStudent({ grade, name, rollNumber: roll, avatar });
-      setNotice(`${student.name} added to ${grade} with roll number ${student.rollNumber}.`);
+      const { student, pin } = await backendApi.school.addStudent({ grade, name, rollNumber: roll, avatar });
+      setNotice(`${student.name} added to ${grade}: roll number ${student.rollNumber}, password ${pin}. Note it now — it can't be shown again.`);
       setName('');
       await load();
     } catch (err) {
@@ -123,48 +103,33 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
     }
   };
 
-  // PINs are only readable at the moment they are made (the server keeps a hash).
+  // Passwords are only readable at the moment they are made (the server keeps a hash).
   const pinCards = async () => {
-    if (!window.confirm(`Give every child in ${grade} a new 4-number PIN and print the cards? Old PINs stop working.`)) return;
+    if (!window.confirm(`Give every child in ${grade} a new password and print the cards? Old passwords stop working.`)) return;
     setSaving(true);
     setError('');
     try {
       const { pins } = await backendApi.school.classPins(grade, 'new');
-      printLoginCards(grade, students.filter((s) => s.active), schoolCode, Object.fromEntries(pins.map((p) => [p.id, p.pin])));
-      setNotice(`${pins.length} new PINs made for ${grade}. Print the cards now — PINs can't be shown again.`);
+      printLoginCards(grade, students.filter((s) => s.active), Object.fromEntries(pins.map((p) => [p.id, p.pin])));
+      setNotice(`${pins.length} new passwords made for ${grade}. Print the cards now — passwords can't be shown again.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not make the PINs.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const removePins = async () => {
-    if (!window.confirm(`Turn PINs off for ${grade}? Children will sign in by tapping their name.`)) return;
-    setSaving(true);
-    setError('');
-    try {
-      await backendApi.school.classPins(grade, 'remove');
-      setNotice(`PINs are off for ${grade}.`);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not turn the PINs off.');
+      setError(err instanceof Error ? err.message : 'Could not make the passwords.');
     } finally {
       setSaving(false);
     }
   };
 
   const onePin = async (s: RosterStudent) => {
-    if (s.hasPin && !window.confirm(`Make a new PIN for ${s.name}? The old one stops working.`)) return;
+    if (s.hasPin && !window.confirm(`Make a new password for ${s.name}? The old one stops working.`)) return;
     setSaving(true);
     setError('');
     try {
       const { pin } = await backendApi.school.updateStudent(s.id, { pin: 'new' });
-      setNotice(`${s.name}'s PIN is ${pin}. Tell them now — it can't be shown again.`);
+      setNotice(`${s.name}'s password is ${pin}. Tell them now — it can't be shown again.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not make the PIN.');
+      setError(err instanceof Error ? err.message : 'Could not make the password.');
     } finally {
       setSaving(false);
     }
@@ -189,7 +154,7 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
       <div className="flex flex-col gap-3 border-b border-emerald-100 bg-white px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-black text-stone-900">Students & roll numbers</h2>
-          <p className="text-xs text-stone-600">Children sign in by tapping their class and their name — keep this list right.</p>
+          <p className="text-xs text-stone-600">Children sign in with their school, roll number and password.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="tablist" aria-label="Class" className="flex flex-wrap gap-1.5">
@@ -211,8 +176,8 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
           <button
             type="button"
             id="btn-print-login-cards"
-            onClick={() => printLoginCards(grade, active, schoolCode)}
-            disabled={!active.length || !schoolCode}
+            onClick={() => printLoginCards(grade, active)}
+            disabled={!active.length}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 disabled:opacity-50"
           >
             <Printer className="h-3.5 w-3.5" /> Sign-in cards
@@ -221,33 +186,15 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
             type="button"
             id="btn-pin-cards"
             onClick={pinCards}
-            disabled={saving || !active.length || !schoolCode}
+            disabled={saving || !active.length}
             className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs font-bold text-stone-700 disabled:opacity-50"
           >
-            <KeyRound className="h-3.5 w-3.5" /> New PIN cards
+            <KeyRound className="h-3.5 w-3.5" /> New password cards
           </button>
-          {active.some((s) => s.hasPin) && (
-            <button type="button" id="btn-remove-pins" onClick={removePins} disabled={saving} className="text-xs font-bold text-stone-500 underline">
-              Turn PINs off
-            </button>
-          )}
         </div>
       </div>
 
       <div className="space-y-4 p-4 sm:p-5">
-        <div id="school-sign-in-code" className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-          <KeyRound className="h-4 w-4" />
-          <span>
-            School sign-in code:{' '}
-            <b id="school-sign-in-code-value" className="text-base tracking-[0.25em]">{schoolCode || '…'}</b>
-          </span>
-          <span className="text-amber-800">Type it once on each school device (it is on the sign-in cards). Children then tap their class and name.</span>
-          {isAdmin && (
-            <button type="button" id="btn-reset-school-code" onClick={resetCode} className="ml-auto inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 font-bold">
-              <RefreshCw className="h-3.5 w-3.5" /> New code
-            </button>
-          )}
-        </div>
         <form onSubmit={add} id="roster-add-form" className="flex flex-wrap items-end gap-2 rounded-2xl border border-stone-200 bg-white p-3">
           <label className="flex flex-col text-[10px] font-black uppercase text-stone-500">
             Child's name
@@ -381,7 +328,7 @@ export const RosterPanel: React.FC<{ grade: string; onSelectGrade: (grade: strin
                       <td className="px-3 py-2.5 text-right whitespace-nowrap">
                         {s.active && (
                           <button type="button" disabled={saving} onClick={() => void onePin(s)} className="roster-pin mr-1 inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-bold hover:border-sky-300">
-                            <KeyRound className="h-3 w-3" /> {s.hasPin ? 'New PIN' : 'Set PIN'}
+                            <KeyRound className="h-3 w-3" /> New password
                           </button>
                         )}
                         {s.active && (

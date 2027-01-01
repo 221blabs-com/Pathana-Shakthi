@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkPin, generatePin, hashPin, isGuessablePin, isPin, passwordProblem, PIN_LOCK_MS, PIN_MAX_FAILS, pinMatches } from "./studentPin";
+import { checkPin, generatePin, hashPin, isGuessablePin, isChildPassword, matchPassword, passwordProblem, PIN_LOCK_MS, PIN_MAX_FAILS, pinMatches } from "./studentPin";
 
-test("generated PINs are four digits and not the easy ones", () => {
+test("generated passwords are six digits and not the easy ones", () => {
   for (let i = 0; i < 300; i++) {
     const pin = generatePin();
-    assert.ok(isPin(pin) && !isGuessablePin(pin), pin);
+    assert.ok(/^\d{6}$/.test(pin) && isChildPassword(pin) && !isGuessablePin(pin), pin);
   }
   for (const easy of ["0000", "1111", "1234", "4321", "6789"]) assert.ok(isGuessablePin(easy), easy);
 });
@@ -19,8 +19,20 @@ test("only a salted hash is kept and it verifies", () => {
   assert.ok(!pinMatches("2580", "garbage"));
 });
 
-test("a child without a PIN signs in as before", () => {
-  assert.deepEqual(checkPin({}, undefined), { ok: true, update: null });
+test("a child without a password cannot sign in", () => {
+  const r = checkPin({}, "123456");
+  assert.ok(r.ok === false && r.code === "no_password");
+});
+
+test("the password picks the child when a roll number is shared", () => {
+  const children = [{ pinHash: hashPin("111222") }, { pinHash: hashPin("333444") }];
+  const right = matchPassword(children, "333444");
+  assert.deepEqual(right.matches, [1]);
+  assert.deepEqual(right.updates, [null, null], "the classmate gets no miss");
+  const wrong = matchPassword(children, "999999");
+  assert.deepEqual(wrong.matches, []);
+  assert.deepEqual(wrong.updates, [{ pinFails: 1 }, { pinFails: 1 }]);
+  assert.equal(wrong.failure?.code, "pin_wrong");
 });
 
 test("a PIN is asked for, checked, and locks after repeated misses", () => {

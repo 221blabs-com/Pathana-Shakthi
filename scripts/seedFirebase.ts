@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import { getFirebaseAdmin } from '../server/firebaseAdmin';
-import { ensureSchoolCode } from '../server/schoolCode';
 import { REAL_STUDENTS } from '../src/data/studentsData';
 import { REAL_FACULTY_MEMBERS } from '../src/data/facultyData';
 import { REAL_SCHOOLS } from '../src/data/schoolsData';
@@ -53,9 +52,6 @@ async function upsertAuthUser(email: string, role: string, profile: Record<strin
 async function main() {
   for (const school of REAL_SCHOOLS) {
     await db.collection('schools').doc(school.id).set(stripUndefined(school), { merge: true });
-    // Children sign in with the school's code (server/schoolCode.ts); kept if it exists.
-    const code = await ensureSchoolCode(school.id);
-    console.log(`School ${school.id}: student sign-in code ${code}`);
   }
 
   for (const cls of REAL_CLASSES) {

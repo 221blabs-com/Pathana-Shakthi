@@ -1,4 +1,4 @@
-// Student accounts: login with class + roll number (server-issued Firebase
+// Student accounts: login with school + roll number + password (server-issued Firebase
 // custom token, so the student's identity comes from a signed token and not
 // from anything the browser says), the student's own progress, and recording
 // activity (readings, games, word practice) into Firestore. Teachers read it
@@ -12,8 +12,8 @@ import { MATHS_TEST_KINDS } from "../src/data/mathsTest";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "./firebaseAdmin";
 import { AuthenticatedRequest, requireFirebaseUser, requireProfile, requireRole } from "./firebaseRoutes";
 import { forgetProfile, rateLimit } from "./security";
-import { schoolForCode } from "./schoolCode";
-import { checkPin, passwordProblem } from "./studentPin";
+import { ensureFirstAccounts } from "./firstAccounts";
+import { matchPassword, passwordProblem } from "./studentPin";
 
 // Primary (1-5) and high school (6-10), Telangana State Board.
 export const VALID_GRADES = Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`);
@@ -70,135 +70,93 @@ export function studentView(id: string, s: any) {
 }
 
 /* ---------------------------------------------------------------
-   Sign-in screen: school code → class list → student sign-in.
+   Sign-in screen: choose the school, then roll number and password.
+   Only school names are public; nothing about any child is.
 ---------------------------------------------------------------- */
-const rosterCache = new Map<string, { at: number; students: any[] }>();
-// Clears every school's cached list for that class (rare: a teacher edited it).
-export const forgetRoster = (grade: string) => {
-  for (const key of rosterCache.keys()) if (key.endsWith(`|${grade}`)) rosterCache.delete(key);
-};
-export const shortName = (name: string) => {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length <= 1) return parts[0] || "";
-  return `${parts[0]} ${parts[parts.length - 1][0]}.`;
-};
-const WRONG_CODE = "That school code is not right. Ask your teacher for your school's sign-in code.";
-// Guessing codes: a client (one school's shared IP, so only wrong codes
-// count, never the class's normal sign-ins) gets 60 wrong codes per 10 min (31^6 codes: guessing stays hopeless).
-const wrongCodes = new Map<string, { count: number; resetAt: number }>();
-const WRONG_CODE_MAX = 60;
-const WRONG_CODE_WINDOW_MS = 10 * 60_000;
+// Wrong passwords are counted per client (a school shares one IP, so right
+// sign-ins never count).
+const wrongTries = new Map<string, { count: number; resetAt: number }>();
+const WRONG_TRY_MAX = 60;
+const WRONG_TRY_WINDOW_MS = 10 * 60_000;
 setInterval(() => {
   const now = Date.now();
-  for (const [k, v] of wrongCodes) if (v.resetAt <= now) wrongCodes.delete(k);
+  for (const [k, v] of wrongTries) if (v.resetAt <= now) wrongTries.delete(k);
 }, 60_000).unref?.();
-const codeClient = (req: any) => String(req.ip || req.socket?.remoteAddress || "unknown");
-function codeGuessLimit(req: any, res: Response, next: () => void) {
-  const entry = wrongCodes.get(codeClient(req));
-  if (entry && entry.resetAt > Date.now() && entry.count >= WRONG_CODE_MAX) {
+const clientKey = (req: any) => String(req.ip || req.socket?.remoteAddress || "unknown");
+function guessLimit(req: any, res: Response, next: () => void) {
+  const entry = wrongTries.get(clientKey(req));
+  if (entry && entry.resetAt > Date.now() && entry.count >= WRONG_TRY_MAX) {
     const retryAfter = Math.ceil((entry.resetAt - Date.now()) / 1000);
     res.setHeader("Retry-After", String(retryAfter));
-    return res.status(429).json({ error: `Too many wrong school codes. Please wait ${Math.ceil(retryAfter / 60)} minutes and ask your teacher.` });
+    return res.status(429).json({ error: `Too many wrong tries. Please wait ${Math.ceil(retryAfter / 60)} minutes and ask your teacher.` });
   }
   next();
 }
-function noteWrongCode(req: any) {
-  const key = codeClient(req);
+function noteWrongTry(req: any) {
+  const key = clientKey(req);
   const now = Date.now();
-  const entry = wrongCodes.get(key);
-  if (!entry || entry.resetAt <= now) wrongCodes.set(key, { count: 1, resetAt: now + WRONG_CODE_WINDOW_MS });
+  const entry = wrongTries.get(key);
+  if (!entry || entry.resetAt <= now) wrongTries.set(key, { count: 1, resetAt: now + WRONG_TRY_WINDOW_MS });
   else entry.count += 1;
-  console.warn(`[AUTH] Wrong school code from ${key}.`);
 }
 
-/* ---------------------------------------------------------------
-   GET /api/auth/school?code=AB3K9P — checks a school code before the
-   device remembers it, and gives the school's name to show.
----------------------------------------------------------------- */
-router.get("/auth/school", codeGuessLimit, async (req, res: Response) => {
-  if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
-  try {
-    const school = await schoolForCode(req.query.code);
-    if (!school) {
-      noteWrongCode(req);
-      return res.status(404).json({ error: WRONG_CODE });
-    }
-    return res.json({ school: { name: school.name } });
-  } catch (error: any) {
-    console.error("School code error:", error?.message || error);
-    return res.status(500).json({ error: "Could not check the school code." });
-  }
-});
+let schoolList: { at: number; schools: { id: string; name: string }[] } | null = null;
 
-/* ---------------------------------------------------------------
-   GET /api/auth/class-roster?code=AB3K9P&grade=Class 3
-   Who is in a class of that school, for the sign-in screen: first name +
-   initial, roll number and avatar only (no ids, no full names, no progress).
----------------------------------------------------------------- */
-router.get("/auth/class-roster", rateLimit("class-roster", 150, 60_000), codeGuessLimit, async (req, res: Response) => {
+/* GET /api/auth/schools — the schools to choose from. */
+router.get("/auth/schools", rateLimit("auth-schools", 150, 60_000), async (_req, res: Response) => {
   if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
-  const grade = cleanString(req.query.grade, 20);
-  if (!VALID_GRADES.includes(grade)) return res.status(400).json({ error: "Unknown class." });
   try {
-    const school = await schoolForCode(req.query.code);
-    if (!school) {
-      noteWrongCode(req);
-      return res.status(401).json({ error: WRONG_CODE, code: "school_code" });
-    }
-    const key = `${school.id}|${grade}`;
-    const hit = rosterCache.get(key);
-    if (hit && Date.now() - hit.at < 60_000) return res.json({ grade, schoolName: school.name, students: hit.students });
+    if (schoolList && Date.now() - schoolList.at < 60_000) return res.json({ schools: schoolList.schools });
+    await ensureFirstAccounts().catch((error) => console.error("First accounts error:", error?.message || error));
     const { db } = getFirebaseAdmin();
-    const snap = await db.collection("students").where("schoolId", "==", school.id).where("grade", "==", grade).get();
-    const students = snap.docs
-      .filter((d) => d.get("active") !== false)
-      .map((d) => ({ rollNumber: String(d.get("rollNumber") || ""), name: shortName(d.get("name")), avatar: d.get("avatar") || "🧒", hasPin: !!d.get("pinHash") }))
-      .filter((s) => s.rollNumber)
-      .sort((a, b) => Number(a.rollNumber) - Number(b.rollNumber));
-    rosterCache.set(key, { at: Date.now(), students });
-    return res.json({ grade, schoolName: school.name, students });
+    const snap = await db.collection("schools").limit(500).get();
+    const schools = snap.docs
+      .map((d) => ({ id: d.id, name: String(d.get("name") || "") }))
+      .filter((s) => s.name)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (schools.length) schoolList = { at: Date.now(), schools };
+    return res.json({ schools });
   } catch (error: any) {
-    console.error("Class roster error:", error?.message || error);
-    return res.status(500).json({ error: "Could not load the class list." });
+    console.error("School list error:", error?.message || error);
+    return res.status(500).json({ error: "Could not load the schools." });
   }
 });
 
 /* ---------------------------------------------------------------
-   POST /api/auth/student-login  { schoolCode: "AB3K9P", grade: "Class 3", rollNumber: "2" }
+   POST /api/auth/student-login  { schoolId, rollNumber: "2", password, grade? }
+   `grade` is needed only when two classmates of different classes share both
+   the roll number and the password.
 ---------------------------------------------------------------- */
-router.post("/auth/student-login", rateLimit("student-login", 120, 60_000), codeGuessLimit, async (req, res: Response) => {
+router.post("/auth/student-login", rateLimit("student-login", 120, 60_000), guessLimit, async (req, res: Response) => {
   if (!isFirebaseAdminConfigured()) return res.status(503).json({ error: "Student login is not available right now." });
-  const grade = cleanString(req.body?.grade, 20);
+  const schoolId = cleanString(req.body?.schoolId, 100);
   const roll = cleanString(req.body?.rollNumber, 10).replace(/^0+(?=\d)/, "");
-  if (!VALID_GRADES.includes(grade) || !/^\d{1,4}$/.test(roll)) {
-    return res.status(400).json({ error: "Choose your class and type your roll number." });
+  const grade = cleanString(req.body?.grade, 20);
+  if (!schoolId || schoolId.includes("/") || !/^\d{1,4}$/.test(roll)) {
+    return res.status(400).json({ error: "Choose your school and type your roll number." });
   }
   try {
-    const school = await schoolForCode(req.body?.schoolCode);
-    if (!school) {
-      noteWrongCode(req);
-      return res.status(401).json({ error: WRONG_CODE, code: "school_code" });
-    }
     const { auth, db } = getFirebaseAdmin();
-    const snap = await db
-      .collection("students")
-      .where("schoolId", "==", school.id)
-      .where("grade", "==", grade)
-      .where("rollNumber", "==", roll)
-      .limit(5)
-      .get();
-    const doc = snap.docs.find((d) => d.get("active") !== false);
-    if (!doc) {
-      return res.status(404).json({ error: `No student with roll number ${roll} in ${grade}. Check with your teacher.` });
+    const snap = await db.collection("students").where("schoolId", "==", schoolId).where("rollNumber", "==", roll).limit(20).get();
+    const docs = snap.docs.filter((d) => d.get("active") !== false && (!grade || d.get("grade") === grade));
+    if (!docs.length) {
+      noteWrongTry(req);
+      return res.status(401).json({ error: "That roll number or password is not right. Try again.", code: "pin_wrong" });
     }
     // Checked and counted in one transaction, so parallel guesses can't skip the lock.
-    const pinResult = await db.runTransaction(async (tx) => {
-      const fresh = await tx.get(doc.ref);
-      const result = checkPin((fresh.data() || {}) as { pinHash?: string }, req.body?.pin);
-      if (result.update) tx.update(doc.ref, result.update);
-      return result;
+    const result = await db.runTransaction(async (tx) => {
+      const fresh = await tx.getAll(...docs.map((d) => d.ref));
+      const outcome = matchPassword(fresh.map((d) => (d.data() || {}) as { pinHash?: string }), req.body?.password);
+      outcome.updates.forEach((update, i) => update && tx.update(docs[i].ref, update));
+      return outcome;
     });
-    if (pinResult.ok === false) return res.status(pinResult.status).json({ error: pinResult.error, code: pinResult.code });
+    if (!result.matches.length) {
+      const failure = result.failure!;
+      if (failure.code === "pin_wrong") noteWrongTry(req);
+      return res.status(failure.status).json({ error: failure.error, code: failure.code });
+    }
+    if (result.matches.length > 1) return res.status(409).json({ error: "Choose your class too.", code: "class_required" });
+    const doc = docs[result.matches[0]];
     const s = doc.data();
     const uid = studentUid(doc.id);
     // The users/{uid} profile is what every protected route authorizes on.
@@ -219,7 +177,7 @@ router.post("/auth/student-login", rateLimit("student-login", 120, 60_000), code
     );
     forgetProfile(uid);
     const token = await auth.createCustomToken(uid, { role: "student", studentId: doc.id, grade: s.grade });
-    console.log(`[AUTH] Student login ${grade} roll ${roll} (${doc.id}).`);
+    console.log(`[AUTH] Student login ${s.grade} roll ${roll} (${doc.id}).`);
     return res.json({
       token,
       session: {

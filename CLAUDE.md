@@ -1129,27 +1129,17 @@ For children who can't read yet: pictures and voice first, screens in English, T
 - **Roster and login:** `scripts/seedStudents.ts` (`npm run seed:students`) keeps `students`
   docs for Class 1-10 (roll numbers as strings; ids `PS2026<class><roll>`, Arjun Kumar keeps
   `PS20260017`, Class 5 roll 17). Re-running it rewrites names/classes but never a child's progress.
-  Students sign in on `LoginPage` with the **school sign-in code** (once per device), then by
-  tapping their class, then their name (or typing their roll number). The code
-  (`server/schoolCode.ts`, `schools/{id}.signInCode`, 6 characters without 0/O/1/I/L) exists because
-  class + roll alone let anyone on the internet sign in as any child, and the class list was public
-  for every school (20 Nov audit). The device remembers it (`ps_school_code`,
-  `src/services/schoolCode.ts`); `/login?school=CODE` fills it in; a changed code sends the device
-  back to the code step. Teachers see it in Students & roll numbers and on the printed sign-in
-  cards; headmasters can make a new one (`GET /api/school/sign-in-code`, `POST
-  /api/school/sign-in-code/reset`, admins only); `seed:firebase` creates and prints one. **A school
-  has no code until a teacher opens Students & roll numbers (or the seed runs), and no child can
-  sign in until then.** `GET /api/auth/school?code=` checks a code; `GET /api/auth/class-roster?code=&grade=`
-  (rate limited, cached per school: first name + surname initial, roll, avatar — no ids or full
-  names) and `POST /api/auth/student-login` `{schoolCode, grade, rollNumber}` search only that
-  school. Wrong codes are counted per client IP (60 per 10 min, then 429); right sign-ins never
-  count, since a whole class shares the school's IP (sign-in 120/min, roster 150/min per IP, the
-  global `/api` limit 3000/min per IP). The client confirms "name · class · roll" before signing
-  in; `student-login` (`server/studentRoutes.ts`) finds the child, upserts `users/student_<id>` (role `student`) and returns a Firebase
-  **custom token** → `signInWithCustomToken` (`firebaseAuthService.loginStudentByRoll`). The
-  browser therefore never says which student it is; the anonymous session and
-  `/auth/student-session` are gone, and so are `/reading-sessions` + `/sync/reading-sessions`,
-  which trusted a `studentId` in the body.
+  Students sign in on `LoginPage` by choosing their **school**, then typing **roll number and password**
+  (the owner replaced the school sign-in code and the tap-your-name list on 1 Jan 2027). `GET /api/auth/schools`
+  lists school names only; `POST /api/auth/student-login` `{schoolId, rollNumber, password, grade?}` checks the
+  password against that school's children with that roll number (`matchPassword`, `server/studentPin.ts`; `grade`
+  is asked only if two classmates share both). Every child has a password (`students.pinHash`, field names keep
+  "pin"): 6 digits, made when a child is added and per class ("New password cards"), shown once; five wrong tries
+  lock that child for 5 minutes, and 60 wrong tries per client IP per 10 minutes get 429. It then upserts
+  `users/student_<id>` and returns a Firebase **custom token**; the browser never says which student it is.
+  **First accounts** (`server/firstAccounts.ts`): on an empty database the first school list request creates
+  "221B Demo School", superadmin/headmaster/teacher@221blabs.com, one child (Class 3 roll 1) and a chapter, once;
+  only password hashes are in the code. Change or remove them before real schools use the project.
 - **Quiz bonus stars** (`src/services/quizBonus.ts`, activity type `quiz`): 5 per right
   answer + 10, once per story per day (server checks `quiz_<storyId>` in that day's
   activity). The quiz screen used to promise "+15 Bonus Stars" that were never added; now they
@@ -1218,9 +1208,9 @@ For children who can't read yet: pictures and voice first, screens in English, T
 - **Class lists** (`RosterPanel.tsx`, teachers and admins, own school only): `GET/POST
   /api/school/students`, `PATCH /api/school/students/:id` (name, roll, class, picture, active).
   Roll numbers are unique per class **within a school** among active children (sign-in is
-  school code + class + roll). "Left school" deactivates (progress kept, `users/student_<id>`
+  school + class + roll). "Left school" deactivates (progress kept, `users/student_<id>`
   marked `active:false`, tokens revoked); the public class roster cache is cleared on every
-  change (`forgetRoster`). "Sign-in cards" prints each child's name, class and roll number.
+  change. "Sign-in cards" prints each child's name, class and roll number.
   Children added in the app carry `addedBy`, and `seed:students` never deletes them (it still
   rewrites the seeded children's names/classes).
 - **Teacher accounts** (`TeachersPanel.tsx`, admin/superadmin): `POST /api/school/teachers`
@@ -1490,8 +1480,8 @@ For read-aloud, launch Chromium with `--use-fake-device-for-media-stream
 --use-file-for-fake-audio-capture=<speech.wav>%noloop` (make the WAV with Gemini TTS). In a
 sandbox whose egress proxy Chromium can't CONNECT through, relay `googleapis.com` /
 `firebaseapp.com` requests via `context.route()` + Node `fetch`. Faculty/admin password is
-`FIREBASE_SEED_PASSWORD`; students sign in with the school code `seed:firebase` printed, then
-class + roll number (e.g. Class 5, roll 17 = Arjun Kumar). Local emulators: build with
+`FIREBASE_SEED_PASSWORD`; students sign in with school, roll number and password (seeded children need
+"New password cards" first). Local emulators: build with
 `VITE_FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099` (`src/services/firebase.ts`) and run the server
 with `FIREBASE_AUTH_EMULATOR_HOST`/`FIRESTORE_EMULATOR_HOST`; a stand-in Gemini
 (`GOOGLE_GEMINI_BASE_URL`, `SPEECH_PROVIDER=gemini`) can return a fixed transcript to test read-aloud
@@ -1501,7 +1491,7 @@ the class dashboard shows everything in `readingSessions`/`wordPractice`.
 
 ## Audit fixes (20 Nov)
 
-- **Student sign-in needs the school code** (see Students, classes and security).
+- Student sign-in needs a password (see Students, classes and security).
 - **School scoping fails closed:** `requireRole` refuses a teacher/headmaster profile without
   `schoolId` (every scoped query used to treat "no school" as "all schools"); an admin manages only
   readings stamped with their own school (`canManageReadings`); staff read a reading, its images,
@@ -1540,12 +1530,7 @@ the class dashboard shows everything in `readingSessions`/`wordPractice`.
 
 ## Sign-in PINs, passwords, slide decks and flashcards (Dec)
 
-- **Child PINs** (`server/studentPin.ts`, unit tested): optional per child; `students.pinHash`
-  (salted scrypt), five wrong tries lock that child for 5 minutes (`pinFails`,
-  `pinLockedUntil`, counted in a transaction). The roster returns `hasPin`; `student-login`
-  answers `code: pin_required|pin_wrong|pin_locked`. Staff set them per child (`PATCH
-  /api/school/students/:id {pin:"new"|"remove"}`) or per class (`POST /api/school/students/pins`);
-  a PIN is shown only when made.
+- **Child passwords** (`server/studentPin.ts`, unit tested): see Students, classes and security.
 - **Staff passwords:** forgot password uses Firebase's reset mail; `POST /api/auth/change-password`
   needs a sign-in from the last 5 minutes. New and reset teacher accounts carry
   `users.mustChangePassword`, which opens the change dialog until done. The headmaster types
